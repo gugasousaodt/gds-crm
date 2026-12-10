@@ -7,6 +7,7 @@ import {
   Cloud,
   Compass,
   DatabaseBackup,
+  Download,
   LogOut,
   Menu,
   Plus,
@@ -130,6 +131,36 @@ export function AppShell({ children }) {
     onRequestCloudLogin,
   } = useCrm();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [installPromptEvent, setInstallPromptEvent] = useState(null);
+
+  useEffect(() => {
+    const handleBeforeInstall = (event) => {
+      event.preventDefault();
+      setInstallPromptEvent(event);
+    };
+    const handleInstalled = () => {
+      setInstallPromptEvent(null);
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('appinstalled', handleInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('appinstalled', handleInstalled);
+    };
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (!installPromptEvent) return;
+    await installPromptEvent.prompt();
+    try {
+      const choice = await installPromptEvent.userChoice;
+      if (choice?.outcome === 'accepted') {
+        setInstallPromptEvent(null);
+      }
+    } catch {
+      // ignora se o navegador fechar o prompt
+    }
+  };
 
   const counts = useMemo(() => {
     const queues = getTodayQueues(contacts);
@@ -261,6 +292,21 @@ export function AppShell({ children }) {
               onSelectView={handleSelectView}
               counts={counts}
             />
+            {installPromptEvent ? (
+              <div className="border-t border-brand-dark-border px-4 py-3 text-[13px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    handleInstallApp();
+                  }}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-[6px] border border-brand-dark-border bg-brand-graphite px-3 py-2 text-brand-ivory font-medium hover:bg-brand-accent hover:border-brand-accent transition-colors cursor-pointer"
+                >
+                  <Download className="h-4 w-4" strokeWidth={1.75} />
+                  <span>Instalar aplicativo</span>
+                </button>
+              </div>
+            ) : null}
             {storageMode === 'supabase' && authUser ? (
               <div className="border-t border-brand-dark-border px-4 py-3 text-[12px] text-brand-muted-dark space-y-2">
                 <div className="flex items-center gap-1.5 text-brand-stone truncate">
@@ -303,6 +349,18 @@ export function AppShell({ children }) {
         <BrandHeader />
         <SidebarNav activeView={activeView} onSelectView={handleSelectView} counts={counts} />
         <div className="border-t border-brand-dark-border px-5 py-3.5 text-[12px] text-brand-muted-dark space-y-2.5">
+          {installPromptEvent ? (
+            <div className="border-b border-brand-dark-border pb-2.5">
+              <button
+                type="button"
+                onClick={handleInstallApp}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-[6px] border border-brand-dark-border bg-brand-graphite px-2.5 py-2 text-[12px] font-medium text-brand-ivory hover:bg-brand-accent hover:border-brand-accent transition-colors cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>Instalar aplicativo</span>
+              </button>
+            </div>
+          ) : null}
           {storageMode === 'supabase' && authUser ? (
             <div className="border-b border-brand-dark-border pb-2.5 space-y-1.5">
               <div className="flex items-center gap-1.5 text-brand-stone" title={authUser.email}>
