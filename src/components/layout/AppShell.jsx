@@ -1,0 +1,362 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Archive,
+  BarChart3,
+  Briefcase,
+  CalendarClock,
+  Cloud,
+  Compass,
+  DatabaseBackup,
+  LogOut,
+  Menu,
+  Plus,
+  X,
+} from 'lucide-react';
+import { NAV_ITEMS, WALLETS } from '../../domain/constants.js';
+import { getTodayQueues } from '../../domain/contacts.js';
+import { useCrm } from '../../context/CrmContext.jsx';
+
+const ICONS = {
+  hoje: CalendarClock,
+  prospeccao: Compass,
+  clientes: Briefcase,
+  encerrados: Archive,
+  indicadores: BarChart3,
+  backup: DatabaseBackup,
+};
+
+function BrandHeader() {
+  return (
+    <div className="flex items-center justify-between gap-2 px-5 py-5 border-b border-brand-dark-border">
+      <div className="flex items-baseline gap-1.5 select-none">
+        <span className="font-heading text-[18px] font-extrabold tracking-[-0.04em] text-brand-ivory">
+          GDS
+        </span>
+        <span
+          aria-hidden="true"
+          className="inline-block h-1.5 w-1.5 bg-brand-accent translate-y-[-1px]"
+        />
+        <span className="font-sans text-[14px] font-normal tracking-[-0.01em] text-brand-stone">
+          Digital
+        </span>
+      </div>
+      <span className="editorial-label text-[10px] text-brand-muted-dark border border-brand-dark-border rounded-[4px] px-1.5 py-0.5 leading-none">
+        CRM
+      </span>
+    </div>
+  );
+}
+
+function SidebarNav({ activeView, onSelectView, counts }) {
+  const renderGroup = (items, label) => (
+    <div className="px-3">
+      {label ? (
+        <div className="px-2.5 pb-1.5 pt-4 editorial-label text-[11px] text-brand-muted-dark">
+          {label}
+        </div>
+      ) : null}
+      <ul className="space-y-0.5" role="list">
+        {items.map((item) => {
+          const Icon = ICONS[item.id];
+          const isActive = activeView === item.id;
+          const badgeCount = counts[item.id];
+
+          return (
+            <li key={item.id}>
+              <button
+                type="button"
+                onClick={() => onSelectView(item.id)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`group relative flex w-full items-center justify-between gap-2.5 rounded-[6px] px-3 py-2.5 text-[14px] transition-colors duration-150 cursor-pointer ${
+                  isActive
+                    ? 'bg-brand-graphite text-brand-ivory font-semibold'
+                    : 'text-brand-stone/85 hover:bg-brand-graphite/60 hover:text-brand-ivory font-normal'
+                }`}
+              >
+                {isActive ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-[2px] bg-brand-accent"
+                  />
+                ) : null}
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon
+                    className={`h-[17px] w-[17px] shrink-0 ${
+                      isActive
+                        ? 'text-brand-ivory'
+                        : 'text-brand-muted-dark group-hover:text-brand-ivory'
+                    }`}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {typeof badgeCount === 'number' && badgeCount > 0 ? (
+                  <span
+                    className={`tabular-nums text-[12px] ${
+                      isActive ? 'text-brand-ivory/90' : 'text-brand-muted-dark'
+                    }`}
+                  >
+                    {badgeCount}
+                  </span>
+                ) : null}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+
+  return (
+    <nav aria-label="Navegação principal" className="flex-1 overflow-y-auto py-3">
+      {renderGroup(NAV_ITEMS.PRIMARY, '')}
+      <div className="my-3 mx-5 border-t border-brand-dark-border" />
+      {renderGroup(NAV_ITEMS.SECONDARY, 'Gestão')}
+    </nav>
+  );
+}
+
+export function AppShell({ children }) {
+  const {
+    activeView,
+    setActiveView,
+    contacts,
+    setQuickLeadOpen,
+    selectedContactId,
+    storageMode,
+    authUser,
+    onSignOut,
+    onRequestCloudLogin,
+  } = useCrm();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const counts = useMemo(() => {
+    const queues = getTodayQueues(contacts);
+    return {
+      hoje: queues.overdue.length + queues.dueToday.length,
+      prospeccao: contacts.filter((c) => c.group === WALLETS.PROSPECTION).length,
+      clientes: contacts.filter((c) => c.group === WALLETS.CLIENTS).length,
+      encerrados: contacts.filter((c) => c.group === WALLETS.CLOSED).length,
+    };
+  }, [contacts]);
+
+  // Atalhos de teclado previsíveis (apenas fora de campos de texto e modais)
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      // Se um modal Radix está aberto, não disparar atalhos globais
+      if (document.querySelector('[role="dialog"]')) return;
+
+      const navMap = {
+        1: 'hoje',
+        2: 'prospeccao',
+        3: 'clientes',
+        4: 'encerrados',
+        5: 'indicadores',
+        6: 'backup',
+      };
+      if (navMap[event.key]) {
+        event.preventDefault();
+        setActiveView(navMap[event.key]);
+        return;
+      }
+      if (event.key === 'n' || event.key === 'N') {
+        event.preventDefault();
+        setQuickLeadOpen(true);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [setActiveView, setQuickLeadOpen]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onEsc = (e) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [mobileMenuOpen]);
+
+  const handleSelectView = (viewId) => {
+    setActiveView(viewId);
+    setMobileMenuOpen(false);
+  };
+
+  return (
+    <div className="min-h-dvh bg-brand-ivory text-brand-black flex flex-col lg:flex-row">
+      {/* Barra superior compacta no mobile e tablet estreito */}
+      <header className="dark-surface sticky top-0 z-[40] flex h-14 items-center justify-between border-b border-brand-dark-border bg-brand-black px-4 text-brand-ivory lg:hidden">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Abrir menu de navegação"
+            aria-expanded={mobileMenuOpen}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-[6px] text-brand-ivory hover:bg-brand-graphite cursor-pointer"
+          >
+            <Menu className="h-5 w-5" strokeWidth={1.75} />
+          </button>
+          <div className="flex items-baseline gap-1.5 min-w-0">
+            <span className="font-heading text-[16px] font-extrabold tracking-[-0.04em] text-brand-ivory">
+              GDS
+            </span>
+            <span aria-hidden="true" className="inline-block h-1.5 w-1.5 bg-brand-accent" />
+            <span className="text-[13px] text-brand-stone truncate">Digital</span>
+            <span className="ml-1 text-[10px] uppercase tracking-[0.1em] text-brand-muted-dark">
+              CRM
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setQuickLeadOpen(true)}
+          className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-brand-ivory px-3 text-[13px] font-semibold text-brand-black hover:bg-brand-stone cursor-pointer"
+        >
+          <Plus className="h-4 w-4" strokeWidth={2} />
+          <span>Novo lead</span>
+        </button>
+      </header>
+
+      {/* Menu móvel */}
+      {mobileMenuOpen ? (
+        <div className="fixed inset-0 z-[90] flex lg:hidden">
+          <div
+            className="fixed inset-0 bg-brand-black/55 animate-gds-fade"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-hidden="true"
+          />
+          <aside className="dark-surface relative z-[95] flex w-[264px] max-w-[82vw] flex-col bg-brand-black text-brand-ivory shadow-[0_12px_36px_rgba(0,0,0,0.3)]">
+            <div className="flex items-center justify-between border-b border-brand-dark-border px-4 py-3.5">
+              <div className="flex items-baseline gap-1.5">
+                <span className="font-heading text-[17px] font-extrabold tracking-[-0.04em] text-brand-ivory">
+                  GDS
+                </span>
+                <span aria-hidden="true" className="inline-block h-1.5 w-1.5 bg-brand-accent" />
+                <span className="text-[13px] text-brand-stone">Digital CRM</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Fechar menu"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-[6px] text-brand-muted-dark hover:bg-brand-graphite hover:text-brand-ivory cursor-pointer"
+              >
+                <X className="h-5 w-5" strokeWidth={1.75} />
+              </button>
+            </div>
+            <SidebarNav
+              activeView={activeView}
+              onSelectView={handleSelectView}
+              counts={counts}
+            />
+            {storageMode === 'supabase' && authUser ? (
+              <div className="border-t border-brand-dark-border px-4 py-3 text-[12px] text-brand-muted-dark space-y-2">
+                <div className="flex items-center gap-1.5 text-brand-stone truncate">
+                  <Cloud className="h-3.5 w-3.5 shrink-0 text-[#5CC28B]" strokeWidth={1.75} />
+                  <span className="truncate">{authUser.email}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onSignOut?.();
+                  }}
+                  className="inline-flex items-center gap-1.5 text-brand-stone hover:text-brand-ivory cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>Sair da conta</span>
+                </button>
+              </div>
+            ) : onRequestCloudLogin ? (
+              <div className="border-t border-brand-dark-border px-4 py-3 text-[12px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onRequestCloudLogin();
+                  }}
+                  className="inline-flex items-center gap-1.5 text-brand-stone hover:text-brand-ivory cursor-pointer"
+                >
+                  <Cloud className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>Entrar na nuvem (Supabase)</span>
+                </button>
+              </div>
+            ) : null}
+          </aside>
+        </div>
+      ) : null}
+
+      {/* Barra lateral fixa desktop (228px) */}
+      <aside className="dark-surface hidden lg:flex lg:fixed lg:inset-y-0 lg:left-0 lg:w-[228px] lg:flex-col bg-brand-black text-brand-ivory border-r border-brand-dark-border">
+        <BrandHeader />
+        <SidebarNav activeView={activeView} onSelectView={handleSelectView} counts={counts} />
+        <div className="border-t border-brand-dark-border px-5 py-3.5 text-[12px] text-brand-muted-dark space-y-2.5">
+          {storageMode === 'supabase' && authUser ? (
+            <div className="border-b border-brand-dark-border pb-2.5 space-y-1.5">
+              <div className="flex items-center gap-1.5 text-brand-stone" title={authUser.email}>
+                <Cloud className="h-3.5 w-3.5 shrink-0 text-[#5CC28B]" strokeWidth={1.75} />
+                <span className="truncate">{authUser.email}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onSignOut?.()}
+                className="inline-flex items-center gap-1.5 text-[12px] text-brand-muted-dark hover:text-brand-ivory cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>Sair</span>
+              </button>
+            </div>
+          ) : onRequestCloudLogin ? (
+            <div className="border-b border-brand-dark-border pb-2.5">
+              <button
+                type="button"
+                onClick={onRequestCloudLogin}
+                className="inline-flex items-center gap-1.5 text-[12px] text-brand-stone hover:text-brand-ivory cursor-pointer"
+              >
+                <Cloud className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>Entrar na nuvem</span>
+              </button>
+            </div>
+          ) : null}
+          <div>
+            <div className="flex items-center justify-between">
+              <span>Novo lead</span>
+              <kbd className="rounded-[4px] border border-brand-dark-border px-1.5 py-0.5 text-[11px] font-medium text-brand-stone">
+                N
+              </kbd>
+            </div>
+            <div className="mt-1.5 flex items-center justify-between">
+              <span>Navegar telas</span>
+              <kbd className="rounded-[4px] border border-brand-dark-border px-1.5 py-0.5 text-[11px] font-medium text-brand-stone">
+                1 a 6
+              </kbd>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* Área principal */}
+      <main
+        className={`flex-1 min-w-0 lg:pl-[228px] transition-[padding] duration-200 ${
+          selectedContactId ? 'min-[1360px]:pr-[488px]' : ''
+        }`}
+      >
+        <div className="mx-auto w-full max-w-[1160px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {children}
+        </div>
+      </main>
+    </div>
+  );
+}

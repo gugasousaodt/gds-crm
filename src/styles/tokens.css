@@ -1,0 +1,70 @@
+/* GDS Digital CRM: Tokens de marca adaptados do DESIGN_SYSTEM.md */
+:root {
+  --brand-black: #0D0D0D;
+  --brand-ivory: #F5F1EA;
+  --brand-graphite: #2A2A2A;
+  --brand-stone: #D9D4CC;
+  --brand-accent: #A44638;
+  --brand-accent-hover: #8C392E;
+  --brand-white: #FFFFFF;
+  --brand-muted-light: #6B665F;
+  --brand-muted-dark: #A8A29E;
+  --brand-dark-border: #353535;
+  --brand-surface-subtle: #EDE8DF;
+
+  --color-background: var(--brand-ivory);
+  --color-foreground: var(--brand-black);
+  --color-surface: var(--brand-white);
+  --color-surface-secondary: var(--brand-surface-subtle);
+  --color-primary: var(--brand-black);
+  --color-primary-foreground: var(--brand-ivory);
+  --color-accent: var(--brand-accent);
+  --color-accent-foreground: var(--brand-white);
+  --color-text-primary: var(--brand-black);
+  --color-text-secondary: var(--brand-graphite);
+  --color-text-muted: var(--brand-muted-light);
+  --color-border: var(--brand-stone);
+  --color-focus: var(--brand-accent);
+
+  /* Estados semânticos (DESIGN_SYSTEM.md) */
+  --color-success: #237A4B;
+  --color-success-bg: #ECF6F0;
+  --color-error: #B42318;
+  --color-error-bg: #FCECEB;
+  --color-warning: #946200;
+  --color-warning-bg: #FBF4E4;
+
+  /* Tipografia */
+  --font-heading: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  /* Escala CRM */
+  --crm-title-desktop: 2rem; /* 32px */
+  --crm-title-mobile: 1.625rem; /* 26px */
+  --leading-heading: 1.15;
+  --leading-body: 1.5;
+  --tracking-heading: -0.035em;
+  --tracking-label: 0.1em;
+
+  /* Layout */
+  --sidebar-width: 228px;
+  --drawer-width: 488px;
+
+  /* Raios e elevação */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --shadow-overlay: 0 10px 30px rgba(13, 13, 13, 0.12);
+  --shadow-menu: 0 4px 16px rgba(13, 13, 13, 0.09);
+
+  /* Motion */
+  --duration-fast: 160ms;
+  --duration-normal: 240ms;
+  --ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ease-reveal: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --z-header: 40;
+  --z-drawer: 60;
+  --z-modal: 100;
+  --z-toast: 140;
+}

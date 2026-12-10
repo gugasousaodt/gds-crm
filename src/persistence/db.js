@@ -1,0 +1,444 @@
+import { DEFAULT_STAGES, WALLETS } from '../domain/constants.js';
+
+export const DB_NAME = 'gds_crm_db';
+export const DB_VERSION = 1;
+const SYNC_CHANNEL_NAME = 'gds_crm_sync';
+
+const TAB_ID =
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `tab_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+
+export class ConflictError extends Error {
+  constructor(currentRecord) {
+    super(
+      'Esta ficha foi alterada em outra aba antes de salvar. Recarregue a versão mais recente para evitar perda de dados.'
+    );
+    this.name = 'ConflictError';
+    this.code = 'CONFLICT';
+    this.currentRecord = currentRecord;
+  }
+}
+
+export class NotFoundError extends Error {
+  constructor(message = 'Contato não encontrado na base local.') {
+    super(message);
+    this.name = 'NotFoundError';
+    this.code = 'NOT_FOUND';
+  }
+}
+
+let dbPromise = null;
+let syncChannel = null;
+
+function getSyncChannel() {
+  if (typeof BroadcastChannel === 'undefined') return null;
+  if (!syncChannel) {
+    syncChannel = new BroadcastChannel(SYNC_CHANNEL_NAME);
+  }
+  return syncChannel;
+}
+
+export function broadcastRemoteChange(detail) {
+  const channel = getSyncChannel();
+  if (!channel) return;
+  try {
+    channel.postMessage({
+      senderId: TAB_ID,
+      timestamp: Date.now(),
+      ...detail,
+    });
+  } catch {
+    // Ignora caso o canal esteja fechado em ambientes de teste
+  }
+}
+
+export function subscribeRemoteChanges(listener) {
+  const channel = getSyncChannel();
+  if (!channel) return () => {};
+  const handler = (event) => {
+    const data = event.data;
+    if (!data || data.senderId === TAB_ID) return;
+    listener(data);
+  };
+  channel.addEventListener('message', handler);
+  return () => {
+    channel.removeEventListener('message', handler);
+  };
+}
+
+export function openDatabase(dbName = DB_NAME) {
+  if (dbName === DB_NAME && dbPromise) return dbPromise;
+
+  const promise = new Promise((resolve, reject) => {
+    const request = indexedDB.open(dbName, DB_VERSION);
+
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('contacts')) {
+        const contactsStore = db.createObjectStore('contacts', { keyPath: 'id' });
+        contactsStore.createIndex('by_group', 'group', { unique: false });
+      }
+      if (!db.objectStoreNames.contains('events')) {
+        const eventsStore = db.createObjectStore('events', { keyPath: 'id' });
+        eventsStore.createIndex('by_contactId', 'contactId', { unique: false });
+        eventsStore.createIndex('by_type', 'type', { unique: false });
+      }
+      if (!db.objectStoreNames.contains('settings')) {
+        db.createObjectStore('settings', { keyPath: 'key' });
+      }
+    };
+
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () =>
+      reject(request.error || new Error('Não foi possível abrir o banco local (IndexedDB).'));
+  });
+
+  if (dbName === DB_NAME) {
+    dbPromise = promise;
+  }
+  return promise;
+}
+
+export async function resetDatabaseConnection() {
+  if (dbPromise) {
+    try {
+      const db = await dbPromise;
+      db.close();
+    } catch {
+      // ignora
+    }
+    dbPromise = null;
+  }
+}
+
+function reqToPromise(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function defaultCustomStages() {
+  return {
+    [WALLETS.PROSPECTION]: [],
+    [WALLETS.CLIENTS]: [],
+    [WALLETS.CLOSED]: [],
+  };
+}
+
+function maybeAddCustomStage(customStagesObj, group, stage) {
+  if (!group || !stage) return { changed: false, value: customStagesObj };
+  const defaults = (DEFAULT_STAGES[group] || []).map((s) => s.toLowerCase());
+  if (defaults.includes(stage.toLowerCase())) {
+    return { changed: false, value: customStagesObj };
+  }
+  const current = Array.isArray(customStagesObj[group]) ? customStagesObj[group] : [];
+  if (current.some((s) => s.toLowerCase() === stage.toLowerCase())) {
+    return { changed: false, value: customStagesObj };
+  }
+  return {
+    changed: true,
+    value: {
+      ...customStagesObj,
+      [group]: [...current, stage],
+    },
+  };
+}
+
+export async function readAllState(dbName = DB_NAME) {
+  const db = await openDatabase(dbName);
+  const tx = db.transaction(['contacts', 'events', 'settings'], 'readonly');
+  const [contacts, events, settingsRows] = await Promise.all([
+    reqToPromise(tx.objectStore('contacts').getAll()),
+    reqToPromise(tx.objectStore('events').getAll()),
+    reqToPromise(tx.objectStore('settings').getAll()),
+  ]);
+
+  const settingsMap = new Map(settingsRows.map((row) => [row.key, row.value]));
+  const customStages = {
+    ...defaultCustomStages(),
+    ...(settingsMap.get('customStages') || {}),
+  };
+  const preferences = settingsMap.get('preferences') || {};
+  const meta = settingsMap.get('meta') || { lastBackupAt: null };
+
+  return {
+    contacts,
+    events,
+    customStages,
+    preferences,
+    meta,
+  };
+}
+
+export async function atomicCreateContact(contact, eventsToAdd = [], dbName = DB_NAME) {
+  const db = await openDatabase(dbName);
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['contacts', 'events', 'settings'], 'readwrite');
+    const contactsStore = tx.objectStore('contacts');
+    const eventsStore = tx.objectStore('events');
+    const settingsStore = tx.objectStore('settings');
+
+    let finalCustomStages = null;
+
+    const getSettingsReq = settingsStore.get('customStages');
+    getSettingsReq.onsuccess = () => {
+      try {
+        const currentStages = {
+          ...defaultCustomStages(),
+          ...(getSettingsReq.result?.value || {}),
+        };
+        const stageCheck = maybeAddCustomStage(currentStages, contact.group, contact.stage);
+        finalCustomStages = stageCheck.value;
+
+        contactsStore.add(contact);
+        for (const ev of eventsToAdd) {
+          eventsStore.add(ev);
+        }
+        if (stageCheck.changed) {
+          settingsStore.put({ key: 'customStages', value: stageCheck.value });
+        }
+      } catch (err) {
+        tx.abort();
+        reject(err);
+      }
+    };
+
+    getSettingsReq.onerror = () => {
+      tx.abort();
+      reject(getSettingsReq.error);
+    };
+
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'contact_created', contactId: contact.id });
+      resolve({ contact, events: eventsToAdd, customStages: finalCustomStages });
+    };
+
+    tx.onerror = () => reject(tx.error || new Error('Erro ao gravar contato na base local.'));
+    tx.onabort = () => {
+      if (tx.error) reject(tx.error);
+    };
+  });
+}
+
+/**
+ * Grava alterações no contato e novos eventos de forma atômica,
+ * verificando expectedVersion para bloquear sobrescrita silenciosa entre abas.
+ */
+export async function atomicMutateContact(
+  { contactId, expectedVersion, buildMutation },
+  dbName = DB_NAME
+) {
+  const db = await openDatabase(dbName);
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['contacts', 'events', 'settings'], 'readwrite');
+    const contactsStore = tx.objectStore('contacts');
+    const eventsStore = tx.objectStore('events');
+    const settingsStore = tx.objectStore('settings');
+
+    let savedContact = null;
+    let savedEvents = [];
+    let finalCustomStages = null;
+    let customError = null;
+
+    const getContactReq = contactsStore.get(contactId);
+    getContactReq.onsuccess = () => {
+      const current = getContactReq.result;
+      if (!current) {
+        customError = new NotFoundError();
+        tx.abort();
+        return;
+      }
+
+      if (expectedVersion !== undefined && current.version !== expectedVersion) {
+        customError = new ConflictError(current);
+        tx.abort();
+        return;
+      }
+
+      let mutationResult;
+      try {
+        mutationResult = buildMutation(current);
+      } catch (err) {
+        customError = err;
+        tx.abort();
+        return;
+      }
+
+      if (!mutationResult || !mutationResult.updatedContact) {
+        savedContact = current;
+        savedEvents = [];
+        return;
+      }
+
+      savedContact = {
+        ...mutationResult.updatedContact,
+        version: (current.version || 1) + 1,
+      };
+      savedEvents = Array.isArray(mutationResult.events) ? mutationResult.events : [];
+
+      const getStagesReq = settingsStore.get('customStages');
+      getStagesReq.onsuccess = () => {
+        try {
+          const currentStages = {
+            ...defaultCustomStages(),
+            ...(getStagesReq.result?.value || {}),
+          };
+          const stageCheck = maybeAddCustomStage(
+            currentStages,
+            savedContact.group,
+            savedContact.stage
+          );
+          finalCustomStages = stageCheck.value;
+
+          contactsStore.put(savedContact);
+          for (const ev of savedEvents) {
+            eventsStore.put(ev);
+          }
+          if (stageCheck.changed) {
+            settingsStore.put({ key: 'customStages', value: stageCheck.value });
+          }
+        } catch (err) {
+          customError = err;
+          tx.abort();
+        }
+      };
+
+      getStagesReq.onerror = () => {
+        customError = getStagesReq.error;
+        tx.abort();
+      };
+    };
+
+    getContactReq.onerror = () => {
+      customError = getContactReq.error;
+      tx.abort();
+    };
+
+    tx.oncomplete = () => {
+      broadcastRemoteChange({
+        type: 'contact_updated',
+        contactId,
+        version: savedContact?.version,
+      });
+      resolve({
+        contact: savedContact,
+        events: savedEvents,
+        customStages: finalCustomStages,
+      });
+    };
+
+    tx.onabort = () => {
+      reject(customError || tx.error || new Error('Transação abortada ao salvar alterações.'));
+    };
+
+    tx.onerror = () => {
+      reject(customError || tx.error || new Error('Erro ao gravar alterações na base local.'));
+    };
+  });
+}
+
+export async function atomicAddCustomStage(group, stageName, dbName = DB_NAME) {
+  const clean = (stageName || '').trim();
+  if (!clean) throw new Error('Informe o nome da nova etapa.');
+
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['settings'], 'readwrite');
+    const settingsStore = tx.objectStore('settings');
+    let nextStages = null;
+
+    const req = settingsStore.get('customStages');
+    req.onsuccess = () => {
+      const current = {
+        ...defaultCustomStages(),
+        ...(req.result?.value || {}),
+      };
+      const check = maybeAddCustomStage(current, group, clean);
+      nextStages = check.value;
+      if (check.changed) {
+        settingsStore.put({ key: 'customStages', value: nextStages });
+      }
+    };
+    req.onerror = () => reject(req.error);
+
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'settings_updated' });
+      resolve(nextStages);
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao salvar etapa personalizada.'));
+  });
+}
+
+export async function saveSetting(key, value, dbName = DB_NAME) {
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['settings'], 'readwrite');
+    tx.objectStore('settings').put({ key, value });
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'settings_updated', key });
+      resolve(value);
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao salvar configuração.'));
+  });
+}
+
+export async function atomicRestoreDatabase(
+  { contacts, events, customStages, preferences },
+  nowIso = new Date().toISOString(),
+  dbName = DB_NAME
+) {
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['contacts', 'events', 'settings'], 'readwrite');
+    const contactsStore = tx.objectStore('contacts');
+    const eventsStore = tx.objectStore('events');
+    const settingsStore = tx.objectStore('settings');
+
+    let customError = null;
+    try {
+      contactsStore.clear();
+      eventsStore.clear();
+
+      for (const contact of contacts) {
+        contactsStore.put(contact);
+      }
+      for (const ev of events) {
+        eventsStore.put(ev);
+      }
+
+      settingsStore.put({
+        key: 'customStages',
+        value: {
+          ...defaultCustomStages(),
+          ...(customStages || {}),
+        },
+      });
+      settingsStore.put({
+        key: 'preferences',
+        value: preferences && typeof preferences === 'object' ? preferences : {},
+      });
+      settingsStore.put({
+        key: 'meta',
+        value: { lastRestoredAt: nowIso },
+      });
+    } catch (err) {
+      customError = err;
+      tx.abort();
+    }
+
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'database_restored' });
+      resolve(true);
+    };
+    tx.onabort = () => {
+      reject(customError || tx.error || new Error('Falha ao restaurar backup; base preservada.'));
+    };
+    tx.onerror = () => {
+      reject(customError || tx.error || new Error('Falha ao restaurar backup; base preservada.'));
+    };
+  });
+}

@@ -1,0 +1,400 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { WALLETS } from '../domain/constants.js';
+import { getLocalDateString } from '../domain/dates.js';
+import { ConflictError, subscribeRemoteChanges } from '../persistence/db.js';
+import { crmRepository } from '../persistence/repository.js';
+import { supabaseRepository } from '../persistence/supabaseRepository.js';
+
+const CrmContext = createContext(null);
+
+const INITIAL_FILTERS = {
+  prospeccao: { search: '', stage: '', niche: '', channel: '', scheduleFilter: '' },
+  clientes: { search: '', stage: '', niche: '', channel: '', scheduleFilter: '' },
+  encerrados: { search: '', stage: '', niche: '', channel: '', closureType: '' },
+  indicadores: {
+    periodKey: '30d',
+    customStart: '',
+    customEnd: '',
+    niche: '',
+    channel: '',
+    groupBy: 'niche',
+  },
+};
+
+export function CrmProvider({
+  children,
+  storageMode = 'local',
+  authUser = null,
+  onSignOut = null,
+  onRequestCloudLogin = null,
+}) {
+  const repo = storageMode === 'supabase' ? supabaseRepository : crmRepository;
+  const [contacts, setContacts] = useState([]);
+  const [events, setEvents] = useState([]);
+  const [customStages, setCustomStages] = useState({
+    [WALLETS.PROSPECTION]: [],
+    [WALLETS.CLIENTS]: [],
+    [WALLETS.CLOSED]: [],
+  });
+  const [preferences, setPreferences] = useState({});
+  const [meta, setMeta] = useState({ lastBackupAt: null });
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+
+  const [activeView, setActiveView] = useState('hoje');
+  const [selectedContactId, setSelectedContactId] = useState(null);
+  const [filtersByView, setFiltersByView] = useState(INITIAL_FILTERS);
+  const [quickLeadOpen, setQuickLeadOpen] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [remoteRevision, setRemoteRevision] = useState(0);
+
+  // Referência do botão/linha que abriu a ficha lateral para restaurar foco ao fechar
+  const drawerTriggerRef = useRef(null);
+  const toastTimerRef = useRef(null);
+
+  const showToast = useCallback((message, tone = 'default') => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ id: Date.now(), message, tone });
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+    }, 3600);
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast(null);
+  }, []);
+
+  const refreshAll = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
+    try {
+      const state = await repo.loadAll();
+      setContacts(state.contacts);
+      setEvents(state.events);
+      setCustomStages(state.customStages);
+      setPreferences(state.preferences);
+      setMeta(state.meta || { lastBackupAt: null });
+      setLoadError(null);
+      return state;
+    } catch (err) {
+      setLoadError(err?.message || 'Não foi possível carregar os dados.');
+      return null;
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, [repo]);
+
+  useEffect(() => {
+    refreshAll();
+  }, [refreshAll]);
+
+  // Sincronização entre abas abertas do mesmo navegador
+  useEffect(() => {
+    const unsubscribe = subscribeRemoteChanges(async () => {
+      await refreshAll({ silent: true });
+      setRemoteRevision((prev) => prev + 1);
+    });
+    return unsubscribe;
+  }, [refreshAll]);
+
+  const applyMutationResult = useCallback((result) => {
+    if (!result) return;
+    if (result.contact) {
+      setContacts((prev) => {
+        const exists = prev.some((c) => c.id === result.contact.id);
+        if (exists) {
+          return prev.map((c) => (c.id === result.contact.id ? result.contact : c));
+        }
+        return [result.contact, ...prev];
+      });
+    }
+    if (Array.isArray(result.events) && result.events.length > 0) {
+      setEvents((prev) => [...result.events, ...prev]);
+    }
+    if (result.customStages) {
+      setCustomStages(result.customStages);
+    }
+  }, []);
+
+  const openContact = useCallback((contactId, triggerElement = null) => {
+    drawerTriggerRef.current = triggerElement || document.activeElement;
+    setSelectedContactId(contactId);
+  }, []);
+
+  const closeContact = useCallback(() => {
+    setSelectedContactId(null);
+    const trigger = drawerTriggerRef.current;
+    drawerTriggerRef.current = null;
+    if (trigger && typeof trigger.focus === 'function' && document.contains(trigger)) {
+      requestAnimationFrame(() => {
+        trigger.focus();
+      });
+    }
+  }, []);
+
+  const updateViewFilter = useCallback((viewKey, patch) => {
+    setFiltersByView((prev) => ({
+      ...prev,
+      [viewKey]: {
+        ...prev[viewKey],
+        ...patch,
+      },
+    }));
+  }, []);
+
+  const resetViewFilters = useCallback((viewKey) => {
+    setFiltersByView((prev) => ({
+      ...prev,
+      [viewKey]: { ...INITIAL_FILTERS[viewKey] },
+    }));
+  }, []);
+
+  const createLead = useCallback(
+    async (input) => {
+      const result = await repo.createLead(input);
+      applyMutationResult(result);
+      showToast('Lead cadastrado em Prospecção.', 'success');
+      return result.contact;
+    },
+    [repo, applyMutationResult, showToast]
+  );
+
+  const updateContact = useCallback(
+    async (contactId, patch, expectedVersion) => {
+      const result = await repo.updateContact(contactId, patch, expectedVersion);
+      applyMutationResult(result);
+      showToast('Alterações salvas.', 'success');
+      return result.contact;
+    },
+    [repo, applyMutationResult, showToast]
+  );
+
+  const changeStage = useCallback(
+    async (contactId, newStage, expectedVersion) => {
+      const result = await repo.changeStage(contactId, newStage, expectedVersion);
+      applyMutationResult(result);
+      if (result?.contact) {
+        showToast(`Etapa atualizada para ${result.contact.stage}.`, 'success');
+      }
+      return result?.contact;
+    },
+    [repo, applyMutationResult, showToast]
+  );
+
+  const completeNextAction = useCallback(
+    async (contactId, payload, expectedVersion) => {
+      const result = await repo.completeNextAction(contactId, payload, expectedVersion);
+      applyMutationResult(result);
+      showToast('Ação concluída e registrada no histórico.', 'success');
+      return result.contact;
+    },
+    [repo, applyMutationResult, showToast]
+  );
+
+  const rescheduleNextAction = useCallback(
+    async (contactId, payload, expectedVersion) => {
+      const result = await repo.rescheduleNextAction(contactId, payload, expectedVersion);
+      applyMutationResult(result);
+      showToast('Prazo reagendado.', 'success');
+      return result.contact;
+    },
+    [repo, applyMutationResult, showToast]
+  );
+
+  const recordManualEvent = useCallback(
+    async (contactId, payload, expectedVersion) => {
+      const result = await repo.recordManualEvent(contactId, payload, expectedVersion);
+      applyMutationResult(result);
+      showToast('Registro adicionado à linha do tempo.', 'success');
+      return result;
+    },
+    [repo, applyMutationResult, showToast]
+  );
+
+  const registerSale = useCallback(
+    async (contactId, payload, expectedVersion) => {
+      const result = await repo.registerSale(contactId, payload, expectedVersion);
+      applyMutationResult(result);
+      showToast('Fechamento registrado. Ficha movida para Clientes.', 'success');
+      return result.contact;
+    },
+    [repo, applyMutationResult, showToast]
+  );
+
+  const closeContactAction = useCallback(
+    async (contactId, payload, expectedVersion) => {
+      const result = await repo.closeContact(contactId, payload, expectedVersion);
+      applyMutationResult(result);
+      showToast('Contato movido para Encerrados e removido da agenda.', 'success');
+      return result.contact;
+    },
+    [repo, applyMutationResult, showToast]
+  );
+
+  const reactivateContact = useCallback(
+    async (contactId, targetGroup, expectedVersion) => {
+      const result = await repo.reactivateContact(contactId, targetGroup, expectedVersion);
+      applyMutationResult(result);
+      showToast(`Contato reativado em ${result.contact.group}.`, 'success');
+      return result.contact;
+    },
+    [repo, applyMutationResult, showToast]
+  );
+
+  const addCustomStage = useCallback(
+    async (group, stageName) => {
+      const nextStages = await repo.addCustomStage(group, stageName);
+      setCustomStages(nextStages);
+      showToast(`Etapa "${stageName.trim()}" adicionada em ${group}.`, 'success');
+      return nextStages;
+    },
+    [repo, showToast]
+  );
+
+  const exportBackupJson = useCallback(async () => {
+    const { payload, meta: nextMeta } = await repo.exportBackup();
+    setMeta(nextMeta);
+    const jsonString = JSON.stringify(payload, null, 2);
+    const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `gds-crm-backup-${getLocalDateString()}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    showToast('Backup JSON exportado com sucesso.', 'success');
+    return payload;
+  }, [repo, showToast]);
+
+  const restoreBackupData = useCallback(
+    async (validatedData) => {
+      const nextState = await repo.restoreFromValidatedBackup(validatedData);
+      setContacts(nextState.contacts);
+      setEvents(nextState.events);
+      setCustomStages(nextState.customStages);
+      setPreferences(nextState.preferences);
+      setMeta(nextState.meta || { lastBackupAt: null });
+      setSelectedContactId(null);
+      showToast('Backup restaurado com sucesso.', 'success');
+      return nextState;
+    },
+    [repo, showToast]
+  );
+
+  const selectedContact = useMemo(
+    () => contacts.find((c) => c.id === selectedContactId) || null,
+    [contacts, selectedContactId]
+  );
+
+  const selectedContactEvents = useMemo(() => {
+    if (!selectedContactId) return [];
+    return events
+      .filter((ev) => ev.contactId === selectedContactId)
+      .sort((a, b) => {
+        // Eventos com data comprovada mais recentes primeiro; legados sem data depois na ordem preservada
+        if (a.dateProven && b.dateProven) {
+          return (b.occurredAt || '').localeCompare(a.occurredAt || '');
+        }
+        if (a.dateProven !== b.dateProven) {
+          return a.dateProven ? -1 : 1;
+        }
+        return (a.meta?.legacyOrder || 0) - (b.meta?.legacyOrder || 0);
+      });
+  }, [events, selectedContactId]);
+
+  const value = useMemo(
+    () => ({
+      storageMode,
+      authUser,
+      onSignOut,
+      onRequestCloudLogin,
+      contacts,
+      events,
+      customStages,
+      preferences,
+      meta,
+      loading,
+      loadError,
+      activeView,
+      setActiveView,
+      selectedContactId,
+      selectedContact,
+      selectedContactEvents,
+      openContact,
+      closeContact,
+      filtersByView,
+      updateViewFilter,
+      resetViewFilters,
+      quickLeadOpen,
+      setQuickLeadOpen,
+      toast,
+      showToast,
+      dismissToast,
+      remoteRevision,
+      refreshAll,
+      createLead,
+      updateContact,
+      changeStage,
+      completeNextAction,
+      rescheduleNextAction,
+      recordManualEvent,
+      registerSale,
+      closeContactAction,
+      reactivateContact,
+      addCustomStage,
+      exportBackupJson,
+      restoreBackupData,
+      isConflictError: (err) => err instanceof ConflictError || err?.code === 'CONFLICT',
+    }),
+    [
+      storageMode,
+      authUser,
+      onSignOut,
+      onRequestCloudLogin,
+      contacts,
+      events,
+      customStages,
+      preferences,
+      meta,
+      loading,
+      loadError,
+      activeView,
+      selectedContactId,
+      selectedContact,
+      selectedContactEvents,
+      openContact,
+      closeContact,
+      filtersByView,
+      updateViewFilter,
+      resetViewFilters,
+      quickLeadOpen,
+      toast,
+      showToast,
+      dismissToast,
+      remoteRevision,
+      refreshAll,
+      createLead,
+      updateContact,
+      changeStage,
+      completeNextAction,
+      rescheduleNextAction,
+      recordManualEvent,
+      registerSale,
+      closeContactAction,
+      reactivateContact,
+      addCustomStage,
+      exportBackupJson,
+      restoreBackupData,
+    ]
+  );
+
+  return <CrmContext.Provider value={value}>{children}</CrmContext.Provider>;
+}
+
+export function useCrm() {
+  const ctx = useContext(CrmContext);
+  if (!ctx) throw new Error('useCrm deve ser usado dentro de CrmProvider.');
+  return ctx;
+}

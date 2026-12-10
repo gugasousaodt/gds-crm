@@ -1,0 +1,403 @@
+import { useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Calendar,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Plus,
+} from 'lucide-react';
+import { WALLETS } from '../domain/constants.js';
+import { getTodayQueues } from '../domain/contacts.js';
+import { describeDueDate, formatLocalDateLong, getLocalDateString } from '../domain/dates.js';
+import { getContactDisplayName, getContactSecondaryName } from '../domain/formatters.js';
+import { useCrm } from '../context/CrmContext.jsx';
+import { CompleteActionModal, RescheduleModal } from '../components/modals/ActionModals.jsx';
+import { Button } from '../components/ui/Button.jsx';
+
+function QueueRow({
+  contact,
+  isSelected,
+  isDrawerOpen,
+  todayYmd,
+  onOpen,
+  onComplete,
+  onReschedule,
+}) {
+  const displayName = getContactDisplayName(contact);
+  const secondaryName = getContactSecondaryName(contact);
+  const dueInfo = describeDueDate(contact.nextActionDue, todayYmd);
+  const isOverdue = dueInfo.status === 'overdue';
+
+  return (
+    <li
+      className={`group relative border-b border-brand-stone last:border-b-0 transition-colors ${
+        isSelected ? 'bg-[#EFE9DF]' : 'bg-brand-white hover:bg-[#FAF7F2]'
+      }`}
+    >
+      {isSelected ? (
+        <span
+          aria-hidden="true"
+          className="absolute inset-y-0 left-0 w-[3px] bg-brand-accent"
+        />
+      ) : null}
+
+      <div
+        className={`flex flex-col gap-3 px-4 py-3.5 sm:px-5 ${
+          isDrawerOpen ? '' : 'md:flex-row md:items-center md:justify-between md:gap-4'
+        }`}
+      >
+        {/* Identificação + Próxima ação (clicável / acessível por teclado) */}
+        <button
+          type="button"
+          onClick={(e) => onOpen(contact.id, e.currentTarget)}
+          className="min-w-0 flex-1 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-brand-accent rounded-[4px]"
+        >
+          {/* Linha 1: negócio + etapa + prazo legível */}
+          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+            <span className="font-heading text-[15px] font-bold text-brand-black break-words">
+              {displayName}
+            </span>
+            {secondaryName ? (
+              <span className="hidden sm:inline text-[13px] text-brand-muted truncate max-w-[180px]">
+                {secondaryName}
+              </span>
+            ) : null}
+            <span className="text-[12px] font-medium text-brand-muted">
+              {contact.group === WALLETS.CLIENTS ? `Cliente · ${contact.stage}` : contact.stage}
+            </span>
+          </div>
+
+          {/* Linha 2: próxima ação com largura livre + prazo explícito */}
+          <p className="mt-1 text-[14px] leading-snug text-brand-graphite break-words line-clamp-2">
+            {contact.nextAction || 'Retorno sem descrição definida'}
+          </p>
+          <span
+            className={`mt-1 inline-block text-[12px] font-medium tabular-nums ${
+              isOverdue ? 'text-status-error' : 'text-brand-accent'
+            }`}
+          >
+            {dueInfo.label}
+          </span>
+        </button>
+
+        {/* Ações diretas: Concluir e Reagendar */}
+        <div className="flex items-center gap-2 shrink-0 pt-0.5 md:pt-0">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => onComplete(contact)}
+            aria-label={`Concluir ação de ${displayName}`}
+          >
+            <Check className="h-3.5 w-3.5" strokeWidth={2} />
+            <span>Concluir</span>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => onReschedule(contact)}
+            aria-label={`Reagendar ação de ${displayName}`}
+          >
+            <Clock className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span>Reagendar</span>
+          </Button>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+export function TodayView() {
+  const {
+    contacts,
+    selectedContactId,
+    openContact,
+    setQuickLeadOpen,
+    setActiveView,
+  } = useCrm();
+
+  const [showUnplanned, setShowUnplanned] = useState(false);
+  const [completingContact, setCompletingContact] = useState(null);
+  const [reschedulingContact, setReschedulingContact] = useState(null);
+
+  const todayYmd = getLocalDateString();
+  const todayLong = formatLocalDateLong(new Date());
+
+  const { overdue, dueToday, unplanned } = useMemo(
+    () => getTodayQueues(contacts, todayYmd),
+    [contacts, todayYmd]
+  );
+
+  const isBrandNew = contacts.length === 0;
+  const isQueueEmpty = overdue.length === 0 && dueToday.length === 0;
+
+  return (
+    <div className="space-y-6">
+      {/* Cabeçalho */}
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-brand-stone pb-5">
+        <div className="min-w-0">
+          <h1 className="page-title">Hoje</h1>
+          <p className="mt-1 text-[14px] text-brand-muted">{todayLong}</p>
+        </div>
+        <div className="hidden lg:block">
+          <Button variant="primary" onClick={() => setQuickLeadOpen(true)}>
+            <Plus className="h-4 w-4" strokeWidth={2} />
+            <span>Novo lead</span>
+          </Button>
+        </div>
+      </header>
+
+      {/* Instalação nova: base vazia */}
+      {isBrandNew ? (
+        <section className="rounded-[8px] border border-brand-stone bg-brand-white px-6 py-10 text-left sm:px-8">
+          <span className="editorial-label text-brand-accent">Início da operação</span>
+          <h2 className="mt-2 font-heading text-[22px] font-bold text-brand-black">
+            Sua fila de trabalho começa pelo primeiro contato.
+          </h2>
+          <p className="mt-2 max-w-[56ch] text-[15px] text-brand-graphite">
+            Cadastre um negócio em prospecção com o próximo passo combinado. A partir disso, a tela
+            Hoje organiza automaticamente o que está atrasado e o que vence no dia.
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Button variant="primary" size="lg" onClick={() => setQuickLeadOpen(true)}>
+              <Plus className="h-4 w-4" strokeWidth={2} />
+              <span>Cadastrar primeiro lead</span>
+            </Button>
+            <Button variant="secondary" size="lg" onClick={() => setActiveView('backup')}>
+              Restaurar backup existente
+            </Button>
+          </div>
+        </section>
+      ) : (
+        <>
+          {/* Fila principal: Atrasados + Para hoje */}
+          {isQueueEmpty ? (
+            <section className="rounded-[8px] border border-brand-stone bg-brand-white px-6 py-8">
+              <h2 className="font-heading text-[18px] font-bold text-brand-black">
+                Nenhum retorno pendente para hoje.
+              </h2>
+              <p className="mt-1.5 max-w-[54ch] text-[14px] text-brand-muted">
+                Sua agenda do dia está em dia. Você pode revisar a prospecção ativa ou planejar
+                retornos para contatos sem data definida.
+              </p>
+              <div className="mt-5 flex flex-wrap gap-2.5">
+                <Button variant="secondary" onClick={() => setActiveView('prospeccao')}>
+                  <span>Abrir Prospecção</span>
+                  <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
+                </Button>
+                {unplanned.length > 0 ? (
+                  <Button variant="ghost" onClick={() => setShowUnplanned(true)}>
+                    Ver sem próxima ação ({unplanned.length})
+                  </Button>
+                ) : null}
+              </div>
+            </section>
+          ) : (
+            <div className="space-y-6">
+              {/* Grupo Atrasados */}
+              <section aria-labelledby="heading-overdue">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <h2
+                      id="heading-overdue"
+                      className="font-heading text-[15px] font-bold text-brand-black"
+                    >
+                      Atrasados
+                    </h2>
+                    <span
+                      className={`tabular-nums rounded-[4px] px-2 py-0.5 text-[12px] font-semibold ${
+                        overdue.length > 0
+                          ? 'bg-[#FCECEB] text-status-error'
+                          : 'bg-surface-subtle text-brand-muted'
+                      }`}
+                    >
+                      {overdue.length}
+                    </span>
+                  </div>
+                  {overdue.length > 0 ? (
+                    <span className="text-[12px] text-brand-muted">Mais antigos primeiro</span>
+                  ) : null}
+                </div>
+
+                {overdue.length === 0 ? (
+                  <div className="rounded-[6px] border border-brand-stone bg-brand-white/70 px-4 py-3 text-[13px] text-brand-muted">
+                    Nenhum retorno atrasado.
+                  </div>
+                ) : (
+                  <ul
+                    role="list"
+                    className="overflow-hidden rounded-[8px] border border-brand-stone bg-brand-white"
+                  >
+                    {overdue.map((contact) => (
+                      <QueueRow
+                        key={contact.id}
+                        contact={contact}
+                        isSelected={selectedContactId === contact.id}
+                        isDrawerOpen={Boolean(selectedContactId)}
+                        todayYmd={todayYmd}
+                        onOpen={openContact}
+                        onComplete={setCompletingContact}
+                        onReschedule={setReschedulingContact}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              {/* Grupo Para hoje */}
+              <section aria-labelledby="heading-today">
+                <div className="mb-2.5 flex items-center gap-2.5">
+                  <h2
+                    id="heading-today"
+                    className="font-heading text-[15px] font-bold text-brand-black"
+                  >
+                    Para hoje
+                  </h2>
+                  <span className="tabular-nums rounded-[4px] bg-surface-subtle px-2 py-0.5 text-[12px] font-semibold text-brand-graphite">
+                    {dueToday.length}
+                  </span>
+                </div>
+
+                {dueToday.length === 0 ? (
+                  <div className="rounded-[6px] border border-brand-stone bg-brand-white/70 px-4 py-3 text-[13px] text-brand-muted">
+                    Nenhum retorno agendado para hoje.
+                  </div>
+                ) : (
+                  <ul
+                    role="list"
+                    className="overflow-hidden rounded-[8px] border border-brand-stone bg-brand-white"
+                  >
+                    {dueToday.map((contact) => (
+                      <QueueRow
+                        key={contact.id}
+                        contact={contact}
+                        isSelected={selectedContactId === contact.id}
+                        isDrawerOpen={Boolean(selectedContactId)}
+                        todayYmd={todayYmd}
+                        onOpen={openContact}
+                        onComplete={setCompletingContact}
+                        onReschedule={setReschedulingContact}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* Acesso secundário: Sem próxima ação (incluindo ações sem data definida) */}
+          <section
+            aria-labelledby="heading-unplanned"
+            className="border-t border-brand-stone pt-5"
+          >
+            <button
+              type="button"
+              id="heading-unplanned"
+              aria-expanded={showUnplanned}
+              onClick={() => setShowUnplanned((prev) => !prev)}
+              className="flex w-full items-center justify-between gap-3 rounded-[6px] px-2 py-2 text-left hover:bg-surface-subtle/80 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                {showUnplanned ? (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-brand-muted" strokeWidth={1.75} />
+                ) : (
+                  <ChevronRight className="h-4 w-4 shrink-0 text-brand-muted" strokeWidth={1.75} />
+                )}
+                <span className="font-heading text-[15px] font-bold text-brand-black">
+                  Sem próxima ação
+                </span>
+                <span className="tabular-nums rounded-[4px] bg-surface-subtle px-2 py-0.5 text-[12px] font-semibold text-brand-graphite">
+                  {unplanned.length}
+                </span>
+              </div>
+              <span className="hidden sm:inline text-[12px] text-brand-muted">
+                Contatos ativos sem data de retorno para planejar
+              </span>
+            </button>
+
+            {showUnplanned ? (
+              unplanned.length === 0 ? (
+                <p className="mt-2 px-2 text-[13px] text-brand-muted">
+                  Todos os contatos ativos possuem próxima ação com data definida.
+                </p>
+              ) : (
+                <ul
+                  role="list"
+                  className="mt-2.5 overflow-hidden rounded-[8px] border border-brand-stone bg-brand-white"
+                >
+                  {unplanned.map((contact) => {
+                    const displayName = getContactDisplayName(contact);
+                    const isSelected = selectedContactId === contact.id;
+                    return (
+                      <li
+                        key={contact.id}
+                        className={`relative border-b border-brand-stone last:border-b-0 ${
+                          isSelected ? 'bg-[#EFE9DF]' : 'bg-brand-white hover:bg-[#FAF7F2]'
+                        }`}
+                      >
+                        {isSelected ? (
+                          <span
+                            aria-hidden="true"
+                            className="absolute inset-y-0 left-0 w-[3px] bg-brand-accent"
+                          />
+                        ) : null}
+                        <div className="flex flex-col gap-2.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                          <button
+                            type="button"
+                            onClick={(e) => openContact(contact.id, e.currentTarget)}
+                            className="min-w-0 flex-1 text-left cursor-pointer rounded-[4px]"
+                          >
+                            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                              <span className="font-heading text-[14px] font-bold text-brand-black break-words">
+                                {displayName}
+                              </span>
+                              <span className="text-[12px] text-brand-muted">
+                                {contact.group === WALLETS.CLIENTS
+                                  ? `Cliente · ${contact.stage}`
+                                  : contact.stage}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[13px] text-brand-graphite break-words">
+                              {contact.hasActionWithoutDate
+                                ? `Sem prazo definido: ${contact.nextAction}`
+                                : 'Nenhuma próxima ação registrada'}
+                            </p>
+                          </button>
+
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setReschedulingContact(contact)}
+                          >
+                            <Calendar className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            <span>Agendar</span>
+                          </Button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )
+            ) : null}
+          </section>
+        </>
+      )}
+
+      <CompleteActionModal
+        contact={completingContact}
+        open={Boolean(completingContact)}
+        onOpenChange={(open) => {
+          if (!open) setCompletingContact(null);
+        }}
+      />
+      <RescheduleModal
+        contact={reschedulingContact}
+        open={Boolean(reschedulingContact)}
+        onOpenChange={(open) => {
+          if (!open) setReschedulingContact(null);
+        }}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,625 @@
+import {
+  CLOSURE_TYPES,
+  DEFAULT_STAGES,
+  EVENT_LABELS,
+  EVENT_TYPES,
+  STAGE_TO_MILESTONE_EVENT,
+  WALLETS,
+} from './constants.js';
+import { getLocalDateString, isValidLocalDate } from './dates.js';
+import { getContactDisplayName } from './formatters.js';
+
+export function generateId(prefix = '') {
+  const core =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return prefix ? `${prefix}_${core}` : core;
+}
+
+export function createEmptyQualification() {
+  return {
+    businessSummary: '',
+    targetAudience: '',
+    observedProblem: '',
+    pageGoal: '',
+    expectedVisitorAction: '',
+    visualDirection: '',
+    verifiableProofs: '',
+    materialLinks: '',
+  };
+}
+
+export function normalizeQualification(input = {}) {
+  const base = createEmptyQualification();
+  if (!input || typeof input !== 'object') return base;
+  for (const key of Object.keys(base)) {
+    base[key] = typeof input[key] === 'string' ? input[key] : '';
+  }
+  return base;
+}
+
+export function validateQuickLead(input) {
+  const errors = {};
+  const businessName = (input.businessName || '').trim();
+  const contactName = (input.contactName || '').trim();
+
+  if (!businessName && !contactName) {
+    errors.businessName = 'Informe o nome do negócio ou da pessoa.';
+  }
+
+  const due = (input.nextActionDue || '').trim();
+  if (due && !isValidLocalDate(due)) {
+    errors.nextActionDue = 'Informe uma data válida no formato AAAA-MM-DD.';
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+  };
+}
+
+export function validateContactData(contact) {
+  const errors = {};
+  const businessName = (contact.businessName || '').trim();
+  const contactName = (contact.contactName || '').trim();
+
+  if (!businessName && !contactName) {
+    errors.businessName = 'Informe ao menos o nome do negócio ou da pessoa de contato.';
+  }
+
+  const due = (contact.nextActionDue || '').trim();
+  if (due && !isValidLocalDate(due)) {
+    errors.nextActionDue = 'Data da próxima ação inválida.';
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+  };
+}
+
+export function createContactRecord(input, nowIso = new Date().toISOString()) {
+  const group = input.group || WALLETS.PROSPECTION;
+  const defaultStage = (DEFAULT_STAGES[group] || DEFAULT_STAGES[WALLETS.PROSPECTION])[0];
+
+  return {
+    id: input.id || generateId('ct'),
+    version: typeof input.version === 'number' && input.version >= 1 ? input.version : 1,
+    businessName: (input.businessName || '').trim(),
+    contactName: (input.contactName || '').trim(),
+    niche: (input.niche || '').trim(),
+    group,
+    stage: (input.stage || defaultStage).trim(),
+    instagram: (input.instagram || '').trim(),
+    whatsapp: (input.whatsapp || '').trim(),
+    email: (input.email || '').trim(),
+    website: (input.website || '').trim(),
+    legacyContactRaw: (input.legacyContactRaw || '').trim(),
+    nextAction: (input.nextAction || '').trim(),
+    nextActionDue: (input.nextActionDue || '').trim(),
+    solutionInterest: (input.solutionInterest || '').trim(),
+    leadOrigin: (input.leadOrigin || '').trim(),
+    approachChannel: (input.approachChannel || '').trim(),
+    previewUrl: (input.previewUrl || '').trim(),
+    proposalUrl: (input.proposalUrl || '').trim(),
+    negotiatedValue:
+      typeof input.negotiatedValue === 'number' && Number.isFinite(input.negotiatedValue)
+        ? input.negotiatedValue
+        : null,
+    contractedService: (input.contractedService || '').trim(),
+    contractedValue:
+      typeof input.contractedValue === 'number' && Number.isFinite(input.contractedValue)
+        ? input.contractedValue
+        : null,
+    receivedValue:
+      typeof input.receivedValue === 'number' && Number.isFinite(input.receivedValue)
+        ? input.receivedValue
+        : null,
+    closedWonAt: input.closedWonAt || null,
+    closureType: input.closureType || '',
+    closureReason: (input.closureReason || '').trim(),
+    closureNote: (input.closureNote || '').trim(),
+    doNotContact: Boolean(input.doNotContact),
+    qualification: normalizeQualification(input.qualification),
+    createdAt: input.createdAt || nowIso,
+    updatedAt: input.updatedAt || nowIso,
+  };
+}
+
+export function createEventRecord({
+  id,
+  contactId,
+  type,
+  occurredAt = new Date().toISOString(),
+  dateProven = true,
+  summary = '',
+  details = '',
+  meta = {},
+}) {
+  return {
+    id: id || generateId('ev'),
+    contactId,
+    type,
+    occurredAt: dateProven ? occurredAt : null,
+    dateProven: Boolean(dateProven),
+    summary: (summary || EVENT_LABELS[type] || 'Atualização').trim(),
+    details: (details || '').trim(),
+    meta: meta && typeof meta === 'object' ? { ...meta } : {},
+  };
+}
+
+/**
+ * Monta mudança de etapa; quando a etapa representa marco comercial, gera um único registro que alimenta histórico e indicadores.
+ */
+export function buildStageTransition(contact, newStage, nowIso = new Date().toISOString()) {
+  const targetStage = (newStage || '').trim();
+  if (!targetStage || targetStage === contact.stage) {
+    return null;
+  }
+
+  const milestoneType =
+    contact.group === WALLETS.PROSPECTION ? STAGE_TO_MILESTONE_EVENT[targetStage] : null;
+  const eventType = milestoneType || EVENT_TYPES.STAGE_CHANGE;
+
+  const summary = milestoneType
+    ? `${EVENT_LABELS[milestoneType]} (etapa alterada para ${targetStage})`
+    : `Etapa alterada de ${contact.stage} para ${targetStage}`;
+
+  const updatedContact = {
+    ...contact,
+    stage: targetStage,
+    updatedAt: nowIso,
+  };
+
+  const event = createEventRecord({
+    contactId: contact.id,
+    type: eventType,
+    occurredAt: nowIso,
+    dateProven: true,
+    summary,
+    meta: {
+      fromGroup: contact.group,
+      toGroup: contact.group,
+      fromStage: contact.stage,
+      toStage: targetStage,
+      viaStageChange: true,
+    },
+  });
+
+  return { updatedContact, event };
+}
+
+export function buildCompleteAction(
+  contact,
+  { completionNote = '', nextAction = '', nextActionDue = '' },
+  nowIso = new Date().toISOString()
+) {
+  const cleanedDue = (nextActionDue || '').trim();
+  if (cleanedDue && !isValidLocalDate(cleanedDue)) {
+    throw new Error('Data da próxima ação inválida.');
+  }
+
+  const completedText = contact.nextAction || 'Retorno agendado';
+  const updatedContact = {
+    ...contact,
+    nextAction: (nextAction || '').trim(),
+    nextActionDue: cleanedDue,
+    updatedAt: nowIso,
+  };
+
+  const summary = `Ação concluída: ${completedText}`;
+  const event = createEventRecord({
+    contactId: contact.id,
+    type: EVENT_TYPES.ACTION_COMPLETED,
+    occurredAt: nowIso,
+    dateProven: true,
+    summary,
+    details: completionNote,
+    meta: {
+      completedAction: completedText,
+      previousDue: contact.nextActionDue || '',
+      nextAction: updatedContact.nextAction,
+      nextActionDue: updatedContact.nextActionDue,
+    },
+  });
+
+  return { updatedContact, event };
+}
+
+export function buildRescheduleAction(
+  contact,
+  { newDue, nextAction, reason = '' },
+  nowIso = new Date().toISOString()
+) {
+  const cleanedDue = (newDue || '').trim();
+  if (!isValidLocalDate(cleanedDue)) {
+    throw new Error('Selecione uma data válida para reagendar.');
+  }
+
+  const finalAction =
+    typeof nextAction === 'string' && nextAction.trim()
+      ? nextAction.trim()
+      : contact.nextAction;
+
+  const updatedContact = {
+    ...contact,
+    nextAction: finalAction,
+    nextActionDue: cleanedDue,
+    updatedAt: nowIso,
+  };
+
+  const event = createEventRecord({
+    contactId: contact.id,
+    type: EVENT_TYPES.ACTION_RESCHEDULED,
+    occurredAt: nowIso,
+    dateProven: true,
+    summary: `Retorno reagendado para ${cleanedDue.split('-').reverse().join('/')}`,
+    details: reason,
+    meta: {
+      previousDue: contact.nextActionDue || '',
+      newDue: cleanedDue,
+      actionText: finalAction,
+    },
+  });
+
+  return { updatedContact, event };
+}
+
+/**
+ * Converte a mesma ficha para Clientes, protegendo contra fechamento duplicado.
+ */
+export function buildCloseSale(contact, payload, nowIso = new Date().toISOString()) {
+  if (contact.group === WALLETS.CLIENTS && contact.closedWonAt) {
+    const err = new Error('Este contato já possui fechamento registrado em Clientes.');
+    err.code = 'DUPLICATE_SALE';
+    throw err;
+  }
+
+  const clientStage = (payload.clientStage || DEFAULT_STAGES[WALLETS.CLIENTS][0]).trim();
+  const contractedService = (
+    payload.contractedService ||
+    contact.solutionInterest ||
+    ''
+  ).trim();
+
+  const contractedValue =
+    typeof payload.contractedValue === 'number' && Number.isFinite(payload.contractedValue)
+      ? payload.contractedValue
+      : null;
+
+  const receivedValue =
+    typeof payload.receivedValue === 'number' && Number.isFinite(payload.receivedValue)
+      ? payload.receivedValue
+      : null;
+
+  let closedOccurredAt = nowIso;
+  if (payload.closedDate && isValidLocalDate(payload.closedDate)) {
+    const todayLocal = getLocalDateString(new Date(nowIso));
+    if (payload.closedDate !== todayLocal) {
+      const [y, m, d] = payload.closedDate.split('-').map(Number);
+      closedOccurredAt = new Date(y, m - 1, d, 12, 0, 0).toISOString();
+    }
+  }
+
+  const replaceFollowUp = Boolean(payload.replaceFollowUp);
+  const newNextAction = replaceFollowUp
+    ? (payload.firstProjectAction || '').trim()
+    : contact.nextAction;
+  const newNextActionDue = replaceFollowUp
+    ? (payload.firstProjectActionDue || '').trim()
+    : contact.nextActionDue;
+
+  if (newNextActionDue && !isValidLocalDate(newNextActionDue)) {
+    throw new Error('Data da primeira ação do projeto inválida.');
+  }
+
+  const updatedContact = {
+    ...contact,
+    group: WALLETS.CLIENTS,
+    stage: clientStage,
+    contractedService,
+    contractedValue,
+    receivedValue,
+    closedWonAt: closedOccurredAt,
+    closureType: '',
+    closureReason: '',
+    closureNote: '',
+    nextAction: newNextAction,
+    nextActionDue: newNextActionDue,
+    updatedAt: nowIso,
+  };
+
+  const event = createEventRecord({
+    contactId: contact.id,
+    type: EVENT_TYPES.SALE,
+    occurredAt: closedOccurredAt,
+    dateProven: true,
+    summary: contractedService
+      ? `Fechamento registrado: ${contractedService}`
+      : 'Fechamento registrado (movido para Clientes)',
+    details: (payload.note || '').trim(),
+    meta: {
+      fromGroup: contact.group,
+      toGroup: WALLETS.CLIENTS,
+      fromStage: contact.stage,
+      toStage: clientStage,
+      contractedService,
+      contractedValue,
+      receivedValue,
+    },
+  });
+
+  return { updatedContact, event };
+}
+
+/**
+ * Encerra o contato e remove retornos operacionais da agenda.
+ */
+export function buildCloseContact(contact, payload, nowIso = new Date().toISOString()) {
+  const closureType =
+    payload.closureType === CLOSURE_TYPES.COMPLETED_ENDED
+      ? CLOSURE_TYPES.COMPLETED_ENDED
+      : CLOSURE_TYPES.LOST;
+
+  const targetStage =
+    closureType === CLOSURE_TYPES.COMPLETED_ENDED
+      ? 'Relacionamento encerrado'
+      : 'Negociação perdida';
+
+  const closureReason = (payload.closureReason || '').trim();
+  const closureNote = (payload.closureNote || '').trim();
+  const doNotContact = Boolean(payload.doNotContact);
+
+  const updatedContact = {
+    ...contact,
+    group: WALLETS.CLOSED,
+    stage: targetStage,
+    closureType,
+    closureReason,
+    closureNote,
+    doNotContact,
+    nextAction: '',
+    nextActionDue: '',
+    updatedAt: nowIso,
+  };
+
+  const eventType =
+    closureType === CLOSURE_TYPES.COMPLETED_ENDED
+      ? EVENT_TYPES.CLOSED_ENDED
+      : EVENT_TYPES.CLOSED_LOST;
+
+  const summary = closureReason
+    ? `${targetStage}: ${closureReason}`
+    : targetStage;
+
+  const event = createEventRecord({
+    contactId: contact.id,
+    type: eventType,
+    occurredAt: nowIso,
+    dateProven: true,
+    summary,
+    details: closureNote,
+    meta: {
+      fromGroup: contact.group,
+      toGroup: WALLETS.CLOSED,
+      fromStage: contact.stage,
+      toStage: targetStage,
+      closureType,
+      closureReason,
+      doNotContact,
+      clearedDue: contact.nextActionDue || '',
+      clearedAction: contact.nextAction || '',
+    },
+  });
+
+  return { updatedContact, event };
+}
+
+export function buildReactivateContact(contact, targetGroup = WALLETS.PROSPECTION, nowIso = new Date().toISOString()) {
+  const group = targetGroup === WALLETS.CLIENTS ? WALLETS.CLIENTS : WALLETS.PROSPECTION;
+  const stage = DEFAULT_STAGES[group][0];
+
+  const updatedContact = {
+    ...contact,
+    group,
+    stage,
+    closureType: '',
+    closureReason: '',
+    closureNote: '',
+    updatedAt: nowIso,
+  };
+
+  const event = createEventRecord({
+    contactId: contact.id,
+    type: EVENT_TYPES.STAGE_CHANGE,
+    occurredAt: nowIso,
+    dateProven: true,
+    summary: `Contato reativado em ${group} (${stage})`,
+    meta: {
+      fromGroup: contact.group,
+      toGroup: group,
+      fromStage: contact.stage,
+      toStage: stage,
+    },
+  });
+
+  return { updatedContact, event };
+}
+
+export function buildManualEvent(
+  contact,
+  { type, details = '', occurredAt, syncStage = false },
+  nowIso = new Date().toISOString()
+) {
+  const finalOccurredAt = occurredAt || nowIso;
+  let updatedContact = {
+    ...contact,
+    updatedAt: nowIso,
+  };
+
+  let stageTarget = null;
+  if (syncStage && contact.group === WALLETS.PROSPECTION) {
+    const reverseMap = {
+      [EVENT_TYPES.FIRST_APPROACH]: 'Abordado',
+      [EVENT_TYPES.RESPONSE]: 'Em conversa',
+      [EVENT_TYPES.PREVIEW_SENT]: 'Prévia enviada',
+      [EVENT_TYPES.PROPOSAL_SENT]: 'Proposta enviada',
+    };
+    const mapped = reverseMap[type];
+    if (mapped && mapped !== contact.stage) {
+      stageTarget = mapped;
+      updatedContact = {
+        ...updatedContact,
+        stage: mapped,
+      };
+    }
+  }
+
+  const label = EVENT_LABELS[type] || 'Nota';
+  const summary =
+    type === EVENT_TYPES.NOTE
+      ? (details || '').trim().slice(0, 120) || 'Nota registrada'
+      : stageTarget
+        ? `${label} (etapa atualizada para ${stageTarget})`
+        : label;
+
+  const event = createEventRecord({
+    contactId: contact.id,
+    type,
+    occurredAt: finalOccurredAt,
+    dateProven: true,
+    summary,
+    details: type === EVENT_TYPES.NOTE ? details : details,
+    meta: stageTarget
+      ? {
+          fromGroup: contact.group,
+          toGroup: contact.group,
+          fromStage: contact.stage,
+          toStage: stageTarget,
+        }
+      : {},
+  });
+
+  return { updatedContact, event };
+}
+
+/**
+ * Calcula filas da tela Hoje usando data local.
+ */
+export function getTodayQueues(contacts, todayYmd = getLocalDateString()) {
+  const overdue = [];
+  const dueToday = [];
+  const unplanned = [];
+
+  for (const contact of contacts) {
+    if (contact.group === WALLETS.CLOSED) continue;
+    if (contact.doNotContact) continue;
+
+    const due = (contact.nextActionDue || '').trim();
+    if (!due || !isValidLocalDate(due)) {
+      unplanned.push({
+        ...contact,
+        hasActionWithoutDate: Boolean((contact.nextAction || '').trim()),
+      });
+      continue;
+    }
+
+    if (due < todayYmd) {
+      overdue.push(contact);
+    } else if (due === todayYmd) {
+      dueToday.push(contact);
+    }
+  }
+
+  // Atrasados: mais antigos primeiro
+  overdue.sort((a, b) => {
+    if (a.nextActionDue !== b.nextActionDue) {
+      return a.nextActionDue.localeCompare(b.nextActionDue);
+    }
+    return getContactDisplayName(a).localeCompare(getContactDisplayName(b), 'pt-BR');
+  });
+
+  dueToday.sort((a, b) =>
+    getContactDisplayName(a).localeCompare(getContactDisplayName(b), 'pt-BR')
+  );
+
+  // Ações com texto mas sem prazo aparecem primeiro para planejamento
+  unplanned.sort((a, b) => {
+    if (a.hasActionWithoutDate !== b.hasActionWithoutDate) {
+      return a.hasActionWithoutDate ? -1 : 1;
+    }
+    return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+  });
+
+  return { overdue, dueToday, unplanned };
+}
+
+export function getAvailableStagesForGroup(group, customStages = {}, contacts = []) {
+  const seen = new Set();
+  const ordered = [];
+
+  const add = (value) => {
+    const clean = (value || '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    ordered.push(clean);
+  };
+
+  for (const s of DEFAULT_STAGES[group] || []) add(s);
+  for (const s of customStages[group] || []) add(s);
+  for (const c of contacts) {
+    if (c.group === group && c.stage) add(c.stage);
+  }
+
+  return ordered;
+}
+
+export function filterWalletContacts(
+  contacts,
+  { group, search = '', stage = '', niche = '', channel = '', closureType = '', scheduleFilter = '' }
+) {
+  const q = search.trim().toLowerCase();
+
+  return contacts
+    .filter((c) => {
+      if (group && c.group !== group) return false;
+      if (stage && c.stage !== stage) return false;
+      if (niche && (c.niche || '') !== niche) return false;
+      if (channel && (c.approachChannel || '') !== channel) return false;
+      if (closureType && (c.closureType || '') !== closureType) return false;
+      if (scheduleFilter === 'no_date' && (c.nextActionDue || '').trim()) return false;
+      if (scheduleFilter === 'action_no_date') {
+        if (!(c.nextAction || '').trim() || (c.nextActionDue || '').trim()) return false;
+      }
+
+      if (q) {
+        const haystack = [
+          c.businessName,
+          c.contactName,
+          c.instagram,
+          c.whatsapp,
+          c.legacyContactRaw,
+          c.niche,
+          c.contractedService,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+
+      return true;
+    })
+    .sort((a, b) => {
+      // Ativos com prazo mais próximo primeiro, depois mais recentemente atualizados
+      if (group !== WALLETS.CLOSED) {
+        const dueA = a.nextActionDue || '9999-12-31';
+        const dueB = b.nextActionDue || '9999-12-31';
+        if (dueA !== dueB) return dueA.localeCompare(dueB);
+      }
+      return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+    });
+}

@@ -1,0 +1,357 @@
+import { describe, expect, it } from 'vitest';
+import { CLOSURE_TYPES, EVENT_TYPES, WALLETS } from '../domain/constants.js';
+import { getAvailableStagesForGroup, getTodayQueues } from '../domain/contacts.js';
+import { describeDueDate, getLocalDateString } from '../domain/dates.js';
+import { getInstagramUrl, getWhatsAppUrl } from '../domain/formatters.js';
+import { computeIndicators } from '../domain/indicators.js';
+import { ConflictError } from '../persistence/db.js';
+import { crmRepository } from '../persistence/repository.js';
+
+function freshDbName(label) {
+  return `gds_crm_test_${label}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+describe('GDS CRM: Domínio, Persistência IndexedDB, Indicadores e Backup', () => {
+  it('1. Cadastra lead apenas com nome, edita ficha e persiste na recarga', async () => {
+    const db = freshDbName('create_edit');
+    const created = await crmRepository.createLead({ businessName: 'Clínica Aurora' }, db);
+    expect(created.contact.businessName).toBe('Clínica Aurora');
+    expect(created.contact.group).toBe(WALLETS.PROSPECTION);
+    expect(created.contact.stage).toBe('A abordar');
+    expect(created.contact.version).toBe(1);
+
+    const updated = await crmRepository.updateContact(
+      created.contact.id,
+      {
+        contactName: 'Dra. Camila',
+        niche: 'Estética',
+        instagram: '@clinicaaurora',
+        whatsapp: '(11) 98765-4321',
+        approachChannel: 'WhatsApp',
+        leadOrigin: 'Indicação',
+      },
+      created.contact.version,
+      db
+    );
+    expect(updated.contact.version).toBe(2);
+
+    const reloaded = await crmRepository.loadAll(db);
+    expect(reloaded.contacts).toHaveLength(1);
+    expect(reloaded.contacts[0].contactName).toBe('Dra. Camila');
+    expect(reloaded.contacts[0].approachChannel).toBe('WhatsApp');
+    expect(reloaded.contacts[0].leadOrigin).toBe('Indicação');
+  });
+
+  it('2. Agenda retorno para hoje, conclui ou reagenda e atualiza fila corretamente (data local)', async () => {
+    const db = freshDbName('today_queue');
+    // Simula 23:30 no horário local sem deslocar para amanhã UTC
+    const lateNightLocal = new Date(2026, 11, 9, 23, 30, 0);
+    const todayYmd = getLocalDateString(lateNightLocal);
+    expect(todayYmd).toBe('2026-12-09');
+
+    const overdueLead = await crmRepository.createLead(
+      {
+        businessName: 'Escritório Vértice',
+        nextAction: 'Pedir opinião sobre a prévia enviada',
+        nextActionDue: '2026-12-05',
+      },
+      db
+    );
+    const todayLead = await crmRepository.createLead(
+      {
+        businessName: 'Studio Forma',
+        nextAction: 'Confirmar recebimento da proposta',
+        nextActionDue: todayYmd,
+      },
+      db
+    );
+    const noDateLead = await crmRepository.createLead(
+      {
+        businessName: 'Odonto Prime',
+        nextAction: 'Preparar rascunho da Hero',
+        nextActionDue: '',
+      },
+      db
+    );
+
+    let state = await crmRepository.loadAll(db);
+    let queues = getTodayQueues(state.contacts, todayYmd);
+    expect(queues.overdue.map((c) => c.id)).toEqual([overdueLead.contact.id]);
+    expect(queues.dueToday.map((c) => c.id)).toEqual([todayLead.contact.id]);
+    expect(queues.unplanned.map((c) => c.id)).toEqual([noDateLead.contact.id]);
+    expect(queues.unplanned[0].hasActionWithoutDate).toBe(true);
+
+    // Indicação textual de atraso além da cor
+    const dueInfo = describeDueDate('2026-12-05', todayYmd);
+    expect(dueInfo.status).toBe('overdue');
+    expect(dueInfo.label).toContain('Atrasado há 4 dias');
+
+    // Concluir ação do lead de hoje e definir próxima ação para amanhã
+    await crmRepository.completeNextAction(
+      todayLead.contact.id,
+      {
+        completionNote: 'Cliente visualizou e pediu retorno amanhã.',
+        nextAction: 'Enviar link de pagamento',
+        nextActionDue: '2026-12-10',
+      },
+      todayLead.contact.version,
+      db
+    );
+
+    // Reagendar lead atrasado para depois de amanhã
+    await crmRepository.rescheduleNextAction(
+      overdueLead.contact.id,
+      {
+        newDue: '2026-12-11',
+        reason: 'Sócio em viagem',
+      },
+      overdueLead.contact.version,
+      db
+    );
+
+    state = await crmRepository.loadAll(db);
+    queues = getTodayQueues(state.contacts, todayYmd);
+    expect(queues.overdue).toHaveLength(0);
+    expect(queues.dueToday).toHaveLength(0);
+    expect(state.events.some((e) => e.type === EVENT_TYPES.ACTION_COMPLETED)).toBe(true);
+    expect(state.events.some((e) => e.type === EVENT_TYPES.ACTION_RESCHEDULED)).toBe(true);
+  });
+
+  it('4 e 5. Funil completo vs venda direta sem proposta + proteção contra fechamento duplicado', async () => {
+    const db = freshDbName('funnel_and_direct_sale');
+
+    // Lead A: abordagem -> resposta -> prévia -> proposta -> venda
+    const leadA = await crmRepository.createLead(
+      { businessName: 'Clínica Lume', niche: 'Saúde', approachChannel: 'Instagram' },
+      db
+    );
+    let currentA = leadA.contact;
+    currentA = (await crmRepository.changeStage(currentA.id, 'Abordado', currentA.version, db)).contact;
+    currentA = (await crmRepository.changeStage(currentA.id, 'Em conversa', currentA.version, db)).contact;
+    currentA = (await crmRepository.changeStage(currentA.id, 'Prévia enviada', currentA.version, db)).contact;
+    currentA = (await crmRepository.changeStage(currentA.id, 'Proposta enviada', currentA.version, db)).contact;
+
+    const saleA = await crmRepository.registerSale(
+      currentA.id,
+      {
+        contractedService: 'Site institucional',
+        contractedValue: 4800,
+        receivedValue: 2400,
+        replaceFollowUp: true,
+        firstProjectAction: 'Enviar briefing estruturado',
+        firstProjectActionDue: getLocalDateString(),
+      },
+      currentA.version,
+      db
+    );
+    expect(saleA.contact.group).toBe(WALLETS.CLIENTS);
+    expect(saleA.contact.stage).toBe('Briefing');
+    expect(saleA.contact.nextAction).toBe('Enviar briefing estruturado');
+
+    // Tentar fechar novamente a mesma ficha deve ser bloqueado
+    await expect(
+      crmRepository.registerSale(
+        saleA.contact.id,
+        { contractedService: 'Outro', contractedValue: 1000 },
+        saleA.contact.version,
+        db
+      )
+    ).rejects.toThrow(/já possui fechamento/i);
+
+    // Lead B: abordagem -> venda DIRETA sem proposta registrada
+    const leadB = await crmRepository.createLead(
+      { businessName: 'Arquitetura Norte', niche: 'Arquitetura', approachChannel: 'WhatsApp' },
+      db
+    );
+    let currentB = (
+      await crmRepository.changeStage(leadB.contact.id, 'Abordado', leadB.contact.version, db)
+    ).contact;
+    await crmRepository.registerSale(
+      currentB.id,
+      {
+        contractedService: 'Landing page',
+        contractedValue: 2500,
+        receivedValue: 0,
+      },
+      currentB.version,
+      db
+    );
+
+    // Lead C: abordagem -> proposta (sem venda)
+    const leadC = await crmRepository.createLead(
+      { businessName: 'Advocacia Silva', niche: 'Advocacia', approachChannel: 'WhatsApp' },
+      db
+    );
+    let currentC = (
+      await crmRepository.changeStage(leadC.contact.id, 'Abordado', leadC.contact.version, db)
+    ).contact;
+    await crmRepository.changeStage(currentC.id, 'Proposta enviada', currentC.version, db);
+
+    const state = await crmRepository.loadAll(db);
+    const indicators = computeIndicators(state.contacts, state.events, {
+      periodKey: '30d',
+    });
+
+    expect(indicators.totals.approached).toBe(3);
+    expect(indicators.totals.responded).toBe(1);
+    expect(indicators.totals.previews).toBe(1);
+    expect(indicators.totals.proposals).toBe(2);
+    expect(indicators.totals.sales).toBe(2);
+    // Fechamento de propostas: apenas Lead A tem proposta E venda (1 / 2), Lead B fica fora!
+    expect(indicators.rates.proposalClose).toEqual({ numerator: 1, denominator: 2 });
+    // Conversão total: Lead A e Lead B fecharam (2 / 3)
+    expect(indicators.rates.totalConversion).toEqual({ numerator: 2, denominator: 3 });
+    // Valor contratado (4800 + 2500 = 7300) separado de dinheiro recebido (2400)
+    expect(indicators.totals.contractedValue).toBe(7300);
+    expect(indicators.totals.receivedValue).toBe(2400);
+  });
+
+  it('6. Encerra contato com retorno pendente, remove da agenda e respeita não contatar', async () => {
+    const db = freshDbName('close_contact');
+    const today = getLocalDateString();
+    const created = await crmRepository.createLead(
+      {
+        businessName: 'Consultoria Horizonte',
+        nextAction: 'Retornar no WhatsApp',
+        nextActionDue: today,
+      },
+      db
+    );
+
+    const closed = await crmRepository.closeContact(
+      created.contact.id,
+      {
+        closureType: CLOSURE_TYPES.LOST,
+        closureReason: 'Pediu para não receber novos contatos',
+        closureNote: 'Solicitou remoção de novos contatos comerciais.',
+        doNotContact: true,
+      },
+      created.contact.version,
+      db
+    );
+
+    expect(closed.contact.group).toBe(WALLETS.CLOSED);
+    expect(closed.contact.nextActionDue).toBe('');
+    expect(closed.contact.nextAction).toBe('');
+    expect(closed.contact.doNotContact).toBe(true);
+
+    const state = await crmRepository.loadAll(db);
+    const queues = getTodayQueues(state.contacts, today);
+    expect(queues.dueToday).toHaveLength(0);
+    expect(queues.overdue).toHaveLength(0);
+    expect(queues.unplanned).toHaveLength(0);
+  });
+
+  it('7. Importa backup legado v1, preserva dados/etapas/histórico, exporta v2, restaura e rejeita arquivo inválido', async () => {
+    const db = freshDbName('backup_roundtrip');
+    // Cria um registro inicial para garantir que arquivo inválido preserva base original
+    await crmRepository.createLead({ businessName: 'Registro Existente' }, db);
+
+    // Arquivo inválido com IDs duplicados
+    const invalidJson = JSON.stringify({
+      version: 1,
+      contacts: [
+        { id: 'dup-1', name: 'A', group: 'Prospecção', stage: 'A abordar', history: [] },
+        { id: 'dup-1', name: 'B', group: 'Prospecção', stage: 'A abordar', history: [] },
+      ],
+    });
+    const invalidResult = crmRepository.validateBackupText(invalidJson);
+    expect(invalidResult.ok).toBe(false);
+    expect(invalidResult.errors.some((e) => e.includes('duplicado'))).toBe(true);
+
+    // Confirma que base original continua intacta
+    let state = await crmRepository.loadAll(db);
+    expect(state.contacts).toHaveLength(1);
+    expect(state.contacts[0].businessName).toBe('Registro Existente');
+
+    // Importa backup legado válido
+    const legacyBackup = JSON.stringify({
+      version: 1,
+      contacts: [
+        {
+          id: 'legacy-101',
+          name: 'Instituto Solaris',
+          niche: 'Odontologia',
+          contact: '@institutosolaris / (11) 99999-8888',
+          group: 'Prospecção',
+          stage: 'Aguardando sócio',
+          action: 'Retomar conversa na quarta',
+          due: '2026-12-12',
+          history: ['Abordado no Instagram em novembro', 'Mostrou interesse em redesign'],
+        },
+      ],
+    });
+
+    const parsedLegacy = crmRepository.validateBackupText(legacyBackup);
+    expect(parsedLegacy.ok).toBe(true);
+    expect(parsedLegacy.formatVersion).toBe(1);
+    expect(parsedLegacy.summary.contactsCount).toBe(1);
+    expect(parsedLegacy.summary.eventsCount).toBe(2);
+
+    await crmRepository.restoreFromValidatedBackup(parsedLegacy.data, db);
+    state = await crmRepository.loadAll(db);
+    expect(state.contacts).toHaveLength(1);
+    expect(state.contacts[0].id).toBe('legacy-101');
+    expect(state.contacts[0].legacyContactRaw).toBe('@institutosolaris / (11) 99999-8888');
+    expect(state.contacts[0].instagram).toBe('@institutosolaris');
+    expect(state.contacts[0].stage).toBe('Aguardando sócio');
+    expect(state.contacts[0].nextActionDue).toBe('2026-12-12');
+    expect(state.events).toHaveLength(2);
+    expect(state.events.every((e) => e.dateProven === false && e.occurredAt === null)).toBe(true);
+
+    // Etapa personalizada preservada na lista de etapas disponíveis
+    const stages = getAvailableStagesForGroup(WALLETS.PROSPECTION, state.customStages, state.contacts);
+    expect(stages).toContain('Aguardando sócio');
+
+    // Eventos legados sem data comprovada ficam fora dos indicadores por período
+    const indicators = computeIndicators(state.contacts, state.events, { periodKey: 'all' });
+    expect(indicators.totals.approached).toBe(0);
+    expect(indicators.unprovenLegacyEventsCount).toBe(2);
+
+    // Exportar no formato novo (v2) e restaurar em outra base sem perdas
+    const { payload: exportedV2 } = await crmRepository.exportBackup(db);
+    expect(exportedV2.version).toBe(2);
+    const revalidated = crmRepository.validateBackupText(JSON.stringify(exportedV2));
+    expect(revalidated.ok).toBe(true);
+    expect(revalidated.formatVersion).toBe(2);
+
+    const db2 = freshDbName('restore_v2');
+    await crmRepository.restoreFromValidatedBackup(revalidated.data, db2);
+    const restoredState = await crmRepository.loadAll(db2);
+    expect(restoredState.contacts[0].id).toBe('legacy-101');
+    expect(restoredState.contacts[0].stage).toBe('Aguardando sócio');
+    expect(restoredState.events).toHaveLength(2);
+  });
+
+  it('Protege edições concorrentes contra sobrescrita silenciosa entre abas', async () => {
+    const db = freshDbName('conflict');
+    const created = await crmRepository.createLead({ businessName: 'Marca Alpha' }, db);
+
+    // Aba 1 salva versão 1 -> 2
+    await crmRepository.updateContact(
+      created.contact.id,
+      { niche: 'Consultoria' },
+      1,
+      db
+    );
+
+    // Aba 2 tenta salvar ainda com versão 1 -> deve lançar ConflictError sem sobrescrever!
+    await expect(
+      crmRepository.updateContact(created.contact.id, { niche: 'Outro' }, 1, db)
+    ).rejects.toBeInstanceOf(ConflictError);
+
+    const state = await crmRepository.loadAll(db);
+    expect(state.contacts[0].niche).toBe('Consultoria');
+    expect(state.contacts[0].version).toBe(2);
+  });
+
+  it('Valida URLs de WhatsApp e Instagram apenas quando destino é válido', () => {
+    expect(getWhatsAppUrl('(11) 98888-7777')).toBe('https://wa.me/5511988887777');
+    expect(getWhatsAppUrl('12345')).toBeNull();
+    expect(getWhatsAppUrl('')).toBeNull();
+
+    expect(getInstagramUrl('@gdsdigital')).toBe('https://instagram.com/gdsdigital');
+    expect(getInstagramUrl('https://instagram.com/gdsdigital/')).toBe('https://instagram.com/gdsdigital');
+    expect(getInstagramUrl('perfil invalido com espacos')).toBeNull();
+  });
+});

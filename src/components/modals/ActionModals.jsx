@@ -1,0 +1,853 @@
+import { useEffect, useState } from 'react';
+import { AlertCircle } from 'lucide-react';
+import {
+  CLOSURE_TYPES,
+  CLOSURE_TYPE_LABELS,
+  DEFAULT_STAGES,
+  SUGGESTED_CLOSURE_REASONS,
+  SUGGESTED_SOLUTIONS,
+  WALLETS,
+} from '../../domain/constants.js';
+import { getAvailableStagesForGroup } from '../../domain/contacts.js';
+import { addLocalDays, getLocalDateString, getNextMonday } from '../../domain/dates.js';
+import { getContactDisplayName, parseCurrencyInput } from '../../domain/formatters.js';
+import { useCrm } from '../../context/CrmContext.jsx';
+import { Button } from '../ui/Button.jsx';
+import { ModalDialog } from '../ui/Dialog.jsx';
+
+export function CompleteActionModal({ contact, open, onOpenChange, onSuccess }) {
+  const { completeNextAction } = useCrm();
+  const [completionNote, setCompletionNote] = useState('');
+  const [nextAction, setNextAction] = useState('');
+  const [nextActionDue, setNextActionDue] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setCompletionNote('');
+      setNextAction('');
+      setNextActionDue('');
+      setError('');
+    }
+  }, [open, contact?.id]);
+
+  if (!contact) return null;
+
+  const today = getLocalDateString();
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (submitting) return;
+    setError('');
+    setSubmitting(true);
+    try {
+      const updated = await completeNextAction(
+        contact.id,
+        { completionNote, nextAction, nextActionDue },
+        contact.version
+      );
+      onOpenChange(false);
+      onSuccess?.(updated);
+    } catch (err) {
+      setError(err?.message || 'Não foi possível concluir a ação.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <ModalDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Concluir ação"
+      description={`${getContactDisplayName(contact)}: ${contact.nextAction || 'Retorno agendado'}`}
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-[6px] border border-[#E6B8B4] bg-[#FCECEB] px-3 py-2.5 text-[13px] text-status-error"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        ) : null}
+
+        <div>
+          <label
+            htmlFor="complete-note"
+            className="block text-[13px] font-medium text-brand-graphite"
+          >
+            Resumo do que aconteceu (opcional)
+          </label>
+          <textarea
+            id="complete-note"
+            rows={2}
+            value={completionNote}
+            onChange={(e) => setCompletionNote(e.target.value)}
+            placeholder="Ex.: Enviou feedback positivo sobre a prévia e pediu proposta."
+            className="mt-1.5 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 py-2 text-[14px] text-brand-black placeholder:text-brand-muted/70 focus:border-brand-black focus:outline-none"
+          />
+        </div>
+
+        <div className="border-t border-brand-stone pt-4">
+          <p className="text-[13px] font-semibold text-brand-black">
+            Definir próxima ação agora (opcional)
+          </p>
+          <div className="mt-2.5 space-y-3">
+            <div>
+              <label
+                htmlFor="complete-next-action"
+                className="block text-[13px] font-medium text-brand-graphite"
+              >
+                Próxima ação
+              </label>
+              <input
+                id="complete-next-action"
+                type="text"
+                value={nextAction}
+                onChange={(e) => setNextAction(e.target.value)}
+                placeholder="Ex.: Enviar proposta detalhada pelo WhatsApp"
+                className="mt-1 h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] text-brand-black placeholder:text-brand-muted/70 focus:border-brand-black focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="complete-next-due"
+                className="block text-[13px] font-medium text-brand-graphite"
+              >
+                Data do próximo retorno
+              </label>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <input
+                  id="complete-next-due"
+                  type="date"
+                  value={nextActionDue}
+                  onChange={(e) => setNextActionDue(e.target.value)}
+                  className="h-10 rounded-[6px] border border-brand-stone bg-brand-white px-2.5 text-[14px] tabular-nums text-brand-black focus:border-brand-black focus:outline-none"
+                />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setNextActionDue(addLocalDays(today, 1))}
+                >
+                  Amanhã
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setNextActionDue(addLocalDays(today, 3))}
+                >
+                  Em 3 dias
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setNextActionDue(getNextMonday(today))}
+                >
+                  Próx. segunda
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-brand-stone pt-4">
+          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={submitting}>
+            Cancelar
+          </Button>
+          <Button type="submit" variant="primary" disabled={submitting}>
+            {submitting ? 'Registrando...' : 'Confirmar conclusão'}
+          </Button>
+        </div>
+      </form>
+    </ModalDialog>
+  );
+}
+
+export function RescheduleModal({ contact, open, onOpenChange, onSuccess }) {
+  const { rescheduleNextAction } = useCrm();
+  const today = getLocalDateString();
+  const [newDue, setNewDue] = useState(addLocalDays(today, 1));
+  const [nextAction, setNextAction] = useState('');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (open && contact) {
+      setNewDue(addLocalDays(getLocalDateString(), 1));
+      setNextAction(contact.nextAction || '');
+      setReason('');
+      setError('');
+    }
+  }, [open, contact]);
+
+  if (!contact) return null;
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (submitting) return;
+    setError('');
+    setSubmitting(true);
+    try {
+      const updated = await rescheduleNextAction(
+        contact.id,
+        { newDue, nextAction, reason },
+        contact.version
+      );
+      onOpenChange(false);
+      onSuccess?.(updated);
+    } catch (err) {
+      setError(err?.message || 'Não foi possível reagendar.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <ModalDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Reagendar retorno"
+      description={getContactDisplayName(contact)}
+      maxWidthClass="max-w-[460px]"
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-[6px] border border-[#E6B8B4] bg-[#FCECEB] px-3 py-2.5 text-[13px] text-status-error"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        ) : null}
+
+        <div>
+          <span className="block text-[13px] font-medium text-brand-graphite">
+            Atalhos rápidos
+          </span>
+          <div className="mt-1.5 flex flex-wrap gap-2">
+            {[
+              { label: 'Hoje', date: today },
+              { label: 'Amanhã', date: addLocalDays(today, 1) },
+              { label: 'Em 3 dias', date: addLocalDays(today, 3) },
+              { label: 'Próx. segunda', date: getNextMonday(today) },
+              { label: 'Em 7 dias', date: addLocalDays(today, 7) },
+            ].map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => setNewDue(preset.date)}
+                className={`h-9 rounded-[6px] border px-3 text-[13px] font-medium transition-colors cursor-pointer ${
+                  newDue === preset.date
+                    ? 'border-brand-black bg-brand-black text-brand-ivory'
+                    : 'border-brand-stone bg-brand-white text-brand-graphite hover:bg-surface-subtle'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor="reschedule-date"
+            className="block text-[13px] font-medium text-brand-graphite"
+          >
+            Nova data
+          </label>
+          <input
+            id="reschedule-date"
+            type="date"
+            required
+            value={newDue}
+            onChange={(e) => setNewDue(e.target.value)}
+            className="mt-1.5 h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] tabular-nums text-brand-black focus:border-brand-black focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="reschedule-action"
+            className="block text-[13px] font-medium text-brand-graphite"
+          >
+            Próxima ação
+          </label>
+          <input
+            id="reschedule-action"
+            type="text"
+            value={nextAction}
+            onChange={(e) => setNextAction(e.target.value)}
+            placeholder="Descreva a ação para a nova data"
+            className="mt-1.5 h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] text-brand-black focus:border-brand-black focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="reschedule-reason"
+            className="block text-[13px] font-medium text-brand-graphite"
+          >
+            Observação (opcional)
+          </label>
+          <input
+            id="reschedule-reason"
+            type="text"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Ex.: Solicitou retomar na semana seguinte"
+            className="mt-1.5 h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] text-brand-black focus:border-brand-black focus:outline-none"
+          />
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-brand-stone pt-4">
+          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={submitting}>
+            Cancelar
+          </Button>
+          <Button type="submit" variant="primary" disabled={submitting}>
+            {submitting ? 'Salvando...' : 'Salvar nova data'}
+          </Button>
+        </div>
+      </form>
+    </ModalDialog>
+  );
+}
+
+export function CloseSaleModal({ contact, open, onOpenChange, onSuccess }) {
+  const { registerSale, customStages, contacts } = useCrm();
+  const [contractedService, setContractedService] = useState('');
+  const [contractedValueText, setContractedValueText] = useState('');
+  const [receivedValueText, setReceivedValueText] = useState('');
+  const [closedDate, setClosedDate] = useState(getLocalDateString());
+  const [clientStage, setClientStage] = useState(DEFAULT_STAGES[WALLETS.CLIENTS][0]);
+  const [replaceFollowUp, setReplaceFollowUp] = useState(true);
+  const [firstProjectAction, setFirstProjectAction] = useState('Enviar briefing e alinhar materiais');
+  const [firstProjectActionDue, setFirstProjectActionDue] = useState(addLocalDays(getLocalDateString(), 1));
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const clientStages = getAvailableStagesForGroup(WALLETS.CLIENTS, customStages, contacts);
+
+  useEffect(() => {
+    if (open && contact) {
+      setContractedService(contact.solutionInterest || '');
+      setContractedValueText(
+        contact.negotiatedValue !== null && contact.negotiatedValue !== undefined
+          ? String(contact.negotiatedValue).replace('.', ',')
+          : ''
+      );
+      setReceivedValueText('');
+      setClosedDate(getLocalDateString());
+      setClientStage(DEFAULT_STAGES[WALLETS.CLIENTS][0]);
+      setReplaceFollowUp(true);
+      setFirstProjectAction('Enviar briefing e alinhar materiais');
+      setFirstProjectActionDue(addLocalDays(getLocalDateString(), 1));
+      setNote('');
+      setError('');
+    }
+  }, [open, contact]);
+
+  if (!contact) return null;
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (submitting) return;
+    setError('');
+
+    const parsedContracted = parseCurrencyInput(contractedValueText);
+    if (contractedValueText.trim() && parsedContracted === null) {
+      setError('Informe um valor contratado válido (ex.: 3500 ou 3.500,00).');
+      return;
+    }
+
+    const parsedReceived = parseCurrencyInput(receivedValueText);
+    if (receivedValueText.trim() && parsedReceived === null) {
+      setError('Informe um valor recebido válido.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const updated = await registerSale(
+        contact.id,
+        {
+          contractedService,
+          contractedValue: parsedContracted,
+          receivedValue: parsedReceived,
+          closedDate,
+          clientStage,
+          replaceFollowUp,
+          firstProjectAction,
+          firstProjectActionDue,
+          note,
+        },
+        contact.version
+      );
+      onOpenChange(false);
+      onSuccess?.(updated);
+    } catch (err) {
+      setError(err?.message || 'Não foi possível registrar o fechamento.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <ModalDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Registrar fechamento"
+      description={`A ficha de ${getContactDisplayName(contact)} será movida para Clientes preservando todo o histórico.`}
+      maxWidthClass="max-w-[540px]"
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-[6px] border border-[#E6B8B4] bg-[#FCECEB] px-3 py-2.5 text-[13px] text-status-error"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        ) : null}
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label
+              htmlFor="sale-service"
+              className="block text-[13px] font-medium text-brand-graphite"
+            >
+              Serviço contratado
+            </label>
+            <input
+              id="sale-service"
+              type="text"
+              list="sale-service-list"
+              value={contractedService}
+              onChange={(e) => setContractedService(e.target.value)}
+              placeholder="Ex.: Site institucional"
+              className="mt-1.5 h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] text-brand-black focus:border-brand-black focus:outline-none"
+            />
+            <datalist id="sale-service-list">
+              {SUGGESTED_SOLUTIONS.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
+          </div>
+
+          <div>
+            <label
+              htmlFor="sale-stage"
+              className="block text-[13px] font-medium text-brand-graphite"
+            >
+              Etapa inicial em Clientes
+            </label>
+            <select
+              id="sale-stage"
+              value={clientStage}
+              onChange={(e) => setClientStage(e.target.value)}
+              className="mt-1.5 h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] text-brand-black focus:border-brand-black focus:outline-none"
+            >
+              {clientStages.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label
+              htmlFor="sale-contracted"
+              className="block text-[13px] font-medium text-brand-graphite"
+            >
+              Valor contratado (R$)
+            </label>
+            <input
+              id="sale-contracted"
+              type="text"
+              inputMode="decimal"
+              value={contractedValueText}
+              onChange={(e) => setContractedValueText(e.target.value)}
+              placeholder="Opcional"
+              className="mt-1.5 h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] tabular-nums text-brand-black focus:border-brand-black focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="sale-received"
+              className="block text-[13px] font-medium text-brand-graphite"
+            >
+              Valor já recebido (R$)
+            </label>
+            <input
+              id="sale-received"
+              type="text"
+              inputMode="decimal"
+              value={receivedValueText}
+              onChange={(e) => setReceivedValueText(e.target.value)}
+              placeholder="Opcional"
+              className="mt-1.5 h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] tabular-nums text-brand-black focus:border-brand-black focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="sale-date"
+              className="block text-[13px] font-medium text-brand-graphite"
+            >
+              Data do fechamento
+            </label>
+            <input
+              id="sale-date"
+              type="date"
+              value={closedDate}
+              onChange={(e) => setClosedDate(e.target.value)}
+              className="mt-1.5 h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-2.5 text-[14px] tabular-nums text-brand-black focus:border-brand-black focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="rounded-[6px] border border-brand-stone bg-brand-ivory/70 p-3.5 space-y-3">
+          <label className="flex items-start gap-2.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={replaceFollowUp}
+              onChange={(e) => setReplaceFollowUp(e.target.checked)}
+              className="mt-1 h-4 w-4 accent-brand-black"
+            />
+            <span className="text-[13px] text-brand-black">
+              Substituir o follow-up de negociação pela primeira ação do projeto
+            </span>
+          </label>
+
+          {replaceFollowUp ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_150px]">
+              <div>
+                <label
+                  htmlFor="sale-first-action"
+                  className="block text-[12px] font-medium text-brand-graphite"
+                >
+                  Primeira ação do projeto
+                </label>
+                <input
+                  id="sale-first-action"
+                  type="text"
+                  value={firstProjectAction}
+                  onChange={(e) => setFirstProjectAction(e.target.value)}
+                  className="mt-1 h-9 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] text-brand-black focus:border-brand-black focus:outline-none"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="sale-first-due"
+                  className="block text-[12px] font-medium text-brand-graphite"
+                >
+                  Prazo
+                </label>
+                <input
+                  id="sale-first-due"
+                  type="date"
+                  value={firstProjectActionDue}
+                  onChange={(e) => setFirstProjectActionDue(e.target.value)}
+                  className="mt-1 h-9 w-full rounded-[6px] border border-brand-stone bg-brand-white px-2 text-[14px] tabular-nums text-brand-black focus:border-brand-black focus:outline-none"
+                />
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        <div>
+          <label htmlFor="sale-note" className="block text-[13px] font-medium text-brand-graphite">
+            Observação do fechamento (opcional)
+          </label>
+          <input
+            id="sale-note"
+            type="text"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Ex.: Sinal de 50% combinado para sexta-feira"
+            className="mt-1.5 h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] text-brand-black focus:border-brand-black focus:outline-none"
+          />
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-brand-stone pt-4">
+          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={submitting}>
+            Cancelar
+          </Button>
+          <Button type="submit" variant="primary" disabled={submitting}>
+            {submitting ? 'Registrando...' : 'Confirmar fechamento'}
+          </Button>
+        </div>
+      </form>
+    </ModalDialog>
+  );
+}
+
+export function CloseContactModal({ contact, open, onOpenChange, onSuccess }) {
+  const { closeContactAction } = useCrm();
+  const defaultType =
+    contact?.group === WALLETS.CLIENTS ? CLOSURE_TYPES.COMPLETED_ENDED : CLOSURE_TYPES.LOST;
+  const [closureType, setClosureType] = useState(defaultType);
+  const [closureReason, setClosureReason] = useState('');
+  const [closureNote, setClosureNote] = useState('');
+  const [doNotContact, setDoNotContact] = useState(false);
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (open && contact) {
+      setClosureType(
+        contact.group === WALLETS.CLIENTS ? CLOSURE_TYPES.COMPLETED_ENDED : CLOSURE_TYPES.LOST
+      );
+      setClosureReason('');
+      setClosureNote('');
+      setDoNotContact(Boolean(contact.doNotContact));
+      setError('');
+    }
+  }, [open, contact]);
+
+  if (!contact) return null;
+
+  const reasonSuggestions = SUGGESTED_CLOSURE_REASONS[closureType] || [];
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (submitting) return;
+    setError('');
+    setSubmitting(true);
+    try {
+      const updated = await closeContactAction(
+        contact.id,
+        { closureType, closureReason, closureNote, doNotContact },
+        contact.version
+      );
+      onOpenChange(false);
+      onSuccess?.(updated);
+    } catch (err) {
+      setError(err?.message || 'Não foi possível encerrar o contato.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <ModalDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Encerrar contato"
+      description={`${getContactDisplayName(contact)}. Retornos pendentes serão removidos da agenda.`}
+      maxWidthClass="max-w-[500px]"
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-[6px] border border-[#E6B8B4] bg-[#FCECEB] px-3 py-2.5 text-[13px] text-status-error"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        ) : null}
+
+        <fieldset className="space-y-2">
+          <legend className="text-[13px] font-medium text-brand-graphite">
+            Tipo de encerramento
+          </legend>
+          <div className="grid grid-cols-1 gap-2">
+            {[CLOSURE_TYPES.LOST, CLOSURE_TYPES.COMPLETED_ENDED].map((typeKey) => (
+              <label
+                key={typeKey}
+                className={`flex items-center gap-2.5 rounded-[6px] border px-3 py-2.5 text-[14px] cursor-pointer ${
+                  closureType === typeKey
+                    ? 'border-brand-black bg-brand-ivory font-medium text-brand-black'
+                    : 'border-brand-stone bg-brand-white text-brand-graphite hover:bg-surface-subtle/60'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="closureType"
+                  value={typeKey}
+                  checked={closureType === typeKey}
+                  onChange={() => setClosureType(typeKey)}
+                  className="h-4 w-4 accent-brand-black"
+                />
+                <span>{CLOSURE_TYPE_LABELS[typeKey]}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <div>
+          <label
+            htmlFor="closure-reason"
+            className="block text-[13px] font-medium text-brand-graphite"
+          >
+            Motivo
+          </label>
+          <input
+            id="closure-reason"
+            type="text"
+            list="closure-reason-suggestions"
+            value={closureReason}
+            onChange={(e) => setClosureReason(e.target.value)}
+            placeholder="Selecione ou escreva o motivo"
+            className="mt-1.5 h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] text-brand-black focus:border-brand-black focus:outline-none"
+          />
+          <datalist id="closure-reason-suggestions">
+            {reasonSuggestions.map((r) => (
+              <option key={r} value={r} />
+            ))}
+          </datalist>
+        </div>
+
+        <div>
+          <label
+            htmlFor="closure-note"
+            className="block text-[13px] font-medium text-brand-graphite"
+          >
+            Observação (opcional)
+          </label>
+          <textarea
+            id="closure-note"
+            rows={2}
+            value={closureNote}
+            onChange={(e) => setClosureNote(e.target.value)}
+            placeholder="Contexto útil para consulta futura"
+            className="mt-1.5 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 py-2 text-[14px] text-brand-black focus:border-brand-black focus:outline-none"
+          />
+        </div>
+
+        <label className="flex items-start gap-2.5 rounded-[6px] border border-brand-stone bg-brand-ivory/70 p-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={doNotContact}
+            onChange={(e) => setDoNotContact(e.target.checked)}
+            className="mt-0.5 h-4 w-4 accent-brand-accent"
+          />
+          <span className="text-[13px] text-brand-black">
+            Registrar pedido para não receber novos contatos comerciais
+          </span>
+        </label>
+
+        <div className="flex justify-end gap-2 border-t border-brand-stone pt-4">
+          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={submitting}>
+            Cancelar
+          </Button>
+          <Button type="submit" variant="primary" disabled={submitting}>
+            {submitting ? 'Encerrando...' : 'Confirmar encerramento'}
+          </Button>
+        </div>
+      </form>
+    </ModalDialog>
+  );
+}
+
+export function ManageStagesModal({ group, open, onOpenChange }) {
+  const { customStages, contacts, addCustomStage } = useCrm();
+  const [newStageName, setNewStageName] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const allStages = getAvailableStagesForGroup(group, customStages, contacts);
+  const defaultSet = new Set((DEFAULT_STAGES[group] || []).map((s) => s.toLowerCase()));
+
+  useEffect(() => {
+    if (open) {
+      setNewStageName('');
+      setError('');
+    }
+  }, [open]);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const clean = newStageName.trim();
+    if (!clean) {
+      setError('Informe o nome da etapa.');
+      return;
+    }
+    if (allStages.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+      setError('Essa etapa já existe nesta carteira.');
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    try {
+      await addCustomStage(group, clean);
+      setNewStageName('');
+    } catch (err) {
+      setError(err?.message || 'Não foi possível adicionar a etapa.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <ModalDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={`Etapas de ${group}`}
+      description="Etapas personalizadas ficam disponíveis na lista, nos filtros e no backup. Valores usados nos cadastros são sempre preservados."
+      maxWidthClass="max-w-[460px]"
+    >
+      <div className="space-y-4">
+        <ul className="divide-y divide-brand-stone rounded-[6px] border border-brand-stone bg-brand-ivory/40">
+          {allStages.map((stage) => {
+            const isDefault = defaultSet.has(stage.toLowerCase());
+            const usageCount = contacts.filter(
+              (c) => c.group === group && c.stage === stage
+            ).length;
+            return (
+              <li
+                key={stage}
+                className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-[14px]"
+              >
+                <span className="font-medium text-brand-black">{stage}</span>
+                <span className="flex items-center gap-2 text-[12px] text-brand-muted tabular-nums">
+                  <span>{usageCount} {usageCount === 1 ? 'contato' : 'contatos'}</span>
+                  <span className="text-brand-stone">|</span>
+                  <span>{isDefault ? 'Padrão' : 'Personalizada'}</span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+
+        <form onSubmit={handleSubmit} className="space-y-2.5 border-t border-brand-stone pt-4">
+          <label
+            htmlFor="new-custom-stage"
+            className="block text-[13px] font-medium text-brand-graphite"
+          >
+            Adicionar etapa personalizada
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="new-custom-stage"
+              type="text"
+              value={newStageName}
+              onChange={(e) => {
+                setNewStageName(e.target.value);
+                if (error) setError('');
+              }}
+              placeholder="Ex.: Aguardando sócio"
+              className="h-10 flex-1 rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] text-brand-black focus:border-brand-black focus:outline-none"
+            />
+            <Button type="submit" variant="primary" disabled={submitting}>
+              Adicionar
+            </Button>
+          </div>
+          {error ? <p className="text-[13px] text-status-error">{error}</p> : null}
+        </form>
+      </div>
+    </ModalDialog>
+  );
+}
