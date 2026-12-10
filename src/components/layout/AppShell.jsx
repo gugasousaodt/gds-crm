@@ -26,9 +26,27 @@ const ICONS = {
   backup: DatabaseBackup,
 };
 
+const VIEW_BREADCRUMBS = {
+  hoje: { group: 'Operação', label: 'Hoje' },
+  prospeccao: { group: 'Operação', label: 'Prospecção' },
+  clientes: { group: 'Operação', label: 'Clientes' },
+  encerrados: { group: 'Operação', label: 'Encerrados' },
+  indicadores: { group: 'Gestão', label: 'Indicadores' },
+  backup: { group: 'Gestão', label: 'Backup' },
+};
+
+function formatCompactToday() {
+  const formatted = new Intl.DateTimeFormat('pt-BR', {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+  }).format(new Date());
+  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+}
+
 function BrandHeader() {
   return (
-    <div className="flex items-center justify-between gap-2 px-5 py-5 border-b border-brand-dark-border">
+    <div className="flex h-16 shrink-0 items-center justify-between gap-2 px-5 border-b border-brand-dark-border">
       <div className="flex items-baseline gap-1.5 select-none">
         <span className="font-heading text-[18px] font-extrabold tracking-[-0.04em] text-brand-ivory">
           GDS
@@ -411,7 +429,36 @@ export function AppShell({ children }) {
           selectedContactId ? 'min-[1360px]:pr-[488px]' : ''
         }`}
       >
-        <div className="mx-auto w-full max-w-[1160px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        {/* Barra superior editorial desktop (64px) alinhada à divisória de GDS Digital */}
+        <div className="hidden lg:flex sticky top-0 z-[30] h-16 items-center justify-between border-b border-brand-stone bg-brand-ivory px-8">
+          <div className="flex items-center gap-2 editorial-label text-[11px] min-w-0">
+            <span className="text-brand-muted">
+              {(VIEW_BREADCRUMBS[activeView] || VIEW_BREADCRUMBS.hoje).group}
+            </span>
+            <span className="text-brand-stone" aria-hidden="true">
+              /
+            </span>
+            <span className="text-brand-black font-semibold">
+              {(VIEW_BREADCRUMBS[activeView] || VIEW_BREADCRUMBS.hoje).label}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-4 text-[12px] text-brand-muted tabular-nums">
+            <span>{formatCompactToday()}</span>
+            <span className="h-3.5 w-px bg-brand-stone" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 rounded-full ${
+                  storageMode === 'supabase' ? 'bg-status-success' : 'bg-brand-muted'
+                }`}
+              />
+              <span>{storageMode === 'supabase' ? 'Sincronizado' : 'Modo local'}</span>
+            </span>
+          </div>
+        </div>
+
+        <div className="mx-auto w-full max-w-[1160px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
           {children}
         </div>
       </main>
