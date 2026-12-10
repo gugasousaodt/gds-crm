@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   BarChart3,
+  Bell,
   Briefcase,
   CalendarClock,
   Cloud,
@@ -15,7 +16,9 @@ import {
 } from 'lucide-react';
 import { NAV_ITEMS, WALLETS } from '../../domain/constants.js';
 import { getTodayQueues } from '../../domain/contacts.js';
+import { getPushStatus } from '../../persistence/pushNotifications.js';
 import { useCrm } from '../../context/CrmContext.jsx';
+import { NotificationsModal } from '../modals/NotificationsModal.jsx';
 
 const ICONS = {
   hoje: CalendarClock,
@@ -150,6 +153,18 @@ export function AppShell({ children }) {
   } = useCrm();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [installPromptEvent, setInstallPromptEvent] = useState(null);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+
+  useEffect(() => {
+    if (storageMode !== 'supabase') {
+      setPushSubscribed(false);
+      return;
+    }
+    getPushStatus()
+      .then((st) => setPushSubscribed(Boolean(st.subscribed)))
+      .catch(() => {});
+  }, [storageMode]);
 
   useEffect(() => {
     const handleBeforeInstall = (event) => {
@@ -269,14 +284,33 @@ export function AppShell({ children }) {
             </span>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => setQuickLeadOpen(true)}
-          className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-brand-ivory px-3 text-[13px] font-semibold text-brand-black hover:bg-brand-stone cursor-pointer"
-        >
-          <Plus className="h-4 w-4" strokeWidth={2} />
-          <span>Novo lead</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {storageMode === 'supabase' ? (
+            <button
+              type="button"
+              onClick={() => setNotificationsOpen(true)}
+              aria-label="Notificações de follow-up"
+              title="Notificações de follow-up"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-[6px] text-brand-stone hover:bg-brand-graphite hover:text-brand-ivory cursor-pointer"
+            >
+              <Bell className="h-[18px] w-[18px]" strokeWidth={1.75} />
+              {pushSubscribed ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-[#5CC28B]"
+                />
+              ) : null}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setQuickLeadOpen(true)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-brand-ivory px-3 text-[13px] font-semibold text-brand-black hover:bg-brand-stone cursor-pointer"
+          >
+            <Plus className="h-4 w-4" strokeWidth={2} />
+            <span>Novo lead</span>
+          </button>
+        </div>
       </header>
 
       {/* Menu móvel */}
@@ -455,6 +489,27 @@ export function AppShell({ children }) {
               />
               <span>{storageMode === 'supabase' ? 'Sincronizado' : 'Modo local'}</span>
             </span>
+            {storageMode === 'supabase' ? (
+              <>
+                <span className="h-3.5 w-px bg-brand-stone" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => setNotificationsOpen(true)}
+                  aria-label="Notificações de follow-up"
+                  title="Configurar notificações de follow-up"
+                  className="relative inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand-stone bg-brand-white px-2.5 text-[12px] font-medium text-brand-graphite hover:border-brand-black hover:text-brand-black transition-colors cursor-pointer"
+                >
+                  <Bell className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>Lembretes</span>
+                  {pushSubscribed ? (
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 rounded-full bg-status-success"
+                    />
+                  ) : null}
+                </button>
+              </>
+            ) : null}
           </div>
         </div>
 
@@ -462,6 +517,12 @@ export function AppShell({ children }) {
           {children}
         </div>
       </main>
+
+      <NotificationsModal
+        open={notificationsOpen}
+        onOpenChange={setNotificationsOpen}
+        onStatusChange={(next) => setPushSubscribed(Boolean(next?.subscribed))}
+      />
     </div>
   );
 }
