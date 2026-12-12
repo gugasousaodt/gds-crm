@@ -332,48 +332,84 @@ export function PipelineView({ viewKey }) {
                     onClick={(e) => openContact(contact.id, e.currentTarget)}
                     className="block w-full px-4 py-3.5 text-left cursor-pointer"
                   >
-                    {/* Linha 1: Negócio + etapa */}
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="font-heading text-[15px] font-bold text-brand-black break-words min-w-0">
-                        {displayName}
-                      </span>
-                      <span className="shrink-0 text-[12px] font-medium text-brand-muted">
-                        {contact.stage}
-                      </span>
-                    </div>
-
-                    {/* Linha 2: Próxima ação e prazo (ou motivo em encerrados) */}
-                    {isClosed ? (
-                      <div className="mt-1 flex items-baseline justify-between gap-2 text-[13px] text-brand-graphite">
-                        <span className="min-w-0 break-words line-clamp-2">
-                          {contact.closureReason || contact.closureNote || 'Sem motivo informado'}
-                        </span>
-                        {contact.doNotContact ? (
-                          <span className="shrink-0 text-[11px] font-semibold text-status-error">
-                            Não contatar
+                    {isProspection ? (
+                      <>
+                        {/* Prospecção mobile: esquerda = nome + etapa atual; direita = data + próxima ação */}
+                        <div className="flex items-baseline justify-between gap-3">
+                          <span className="font-heading text-[15px] font-bold text-brand-black break-words min-w-0">
+                            {displayName}
                           </span>
-                        ) : null}
-                      </div>
+                          <span
+                            className={`shrink-0 text-[12px] font-semibold tabular-nums ${
+                              dueInfo.status === 'overdue'
+                                ? 'text-status-error'
+                                : dueInfo.status === 'today'
+                                  ? 'text-brand-accent'
+                                  : 'text-brand-muted'
+                            }`}
+                          >
+                            {dueInfo.shortLabel}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-baseline justify-between gap-3">
+                          <span className="shrink-0 text-[12px] font-medium text-brand-muted">
+                            {contact.stage}
+                          </span>
+                          <span
+                            className={`min-w-0 flex-1 text-right text-[13px] break-words line-clamp-2 ${
+                              contact.nextAction ? 'text-brand-graphite' : 'text-brand-muted'
+                            }`}
+                          >
+                            {contact.nextAction || 'Sem próxima ação'}
+                          </span>
+                        </div>
+                      </>
                     ) : (
-                      <div className="mt-1 flex items-baseline justify-between gap-3 text-[13px]">
-                        <span className="min-w-0 flex-1 text-brand-graphite break-words line-clamp-2">
-                          {contact.nextAction ||
-                            (isClients && contact.contractedService
-                              ? contact.contractedService
-                              : 'Sem próxima ação')}
-                        </span>
-                        <span
-                          className={`shrink-0 text-[12px] font-medium tabular-nums ${
-                            dueInfo.status === 'overdue'
-                              ? 'text-status-error'
-                              : dueInfo.status === 'today'
-                                ? 'text-brand-accent'
-                                : 'text-brand-muted'
-                          }`}
-                        >
-                          {dueInfo.shortLabel}
-                        </span>
-                      </div>
+                      <>
+                        {/* Linha 1: Negócio + etapa */}
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="font-heading text-[15px] font-bold text-brand-black break-words min-w-0">
+                            {displayName}
+                          </span>
+                          <span className="shrink-0 text-[12px] font-medium text-brand-muted">
+                            {contact.stage}
+                          </span>
+                        </div>
+
+                        {/* Linha 2: Próxima ação e prazo (ou motivo em encerrados) */}
+                        {isClosed ? (
+                          <div className="mt-1 flex items-baseline justify-between gap-2 text-[13px] text-brand-graphite">
+                            <span className="min-w-0 break-words line-clamp-2">
+                              {contact.closureReason || contact.closureNote || 'Sem motivo informado'}
+                            </span>
+                            {contact.doNotContact ? (
+                              <span className="shrink-0 text-[11px] font-semibold text-status-error">
+                                Não contatar
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <div className="mt-1 flex items-baseline justify-between gap-3 text-[13px]">
+                            <span className="min-w-0 flex-1 text-brand-graphite break-words line-clamp-2">
+                              {contact.nextAction ||
+                                (isClients && contact.contractedService
+                                  ? contact.contractedService
+                                  : 'Sem próxima ação')}
+                            </span>
+                            <span
+                              className={`shrink-0 text-[12px] font-medium tabular-nums ${
+                                dueInfo.status === 'overdue'
+                                  ? 'text-status-error'
+                                  : dueInfo.status === 'today'
+                                    ? 'text-brand-accent'
+                                    : 'text-brand-muted'
+                              }`}
+                            >
+                              {dueInfo.shortLabel}
+                            </span>
+                          </div>
+                        )}
+                      </>
                     )}
                   </button>
                 </li>
