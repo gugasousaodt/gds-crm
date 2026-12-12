@@ -372,6 +372,28 @@ describe('GDS CRM: Domínio, Persistência IndexedDB, Indicadores e Backup', () 
     expect(indicators.totals.approached).toBe(0);
   });
 
+  it('Renomeia e exclui etapa personalizada atualizando contatos vinculados', async () => {
+    const db = freshDbName('custom_stages_crud');
+    await crmRepository.addCustomStage(WALLETS.PROSPECTION, 'Folow Up 1', db);
+    const created = await crmRepository.createLead(
+      { businessName: 'Clínica Exemplo', stage: 'Folow Up 1' },
+      db
+    );
+
+    // Renomeia etapa corrigindo digitação e atualiza o contato vinculado
+    await crmRepository.renameCustomStage(WALLETS.PROSPECTION, 'Folow Up 1', 'Follow Up 1', db);
+    let state = await crmRepository.loadAll(db);
+    expect(state.customStages[WALLETS.PROSPECTION]).toEqual(['Follow Up 1']);
+    expect(state.contacts[0].stage).toBe('Follow Up 1');
+
+    // Exclui etapa com contato vinculado movendo para "Abordado"
+    await crmRepository.deleteCustomStage(WALLETS.PROSPECTION, 'Follow Up 1', 'Abordado', db);
+    state = await crmRepository.loadAll(db);
+    expect(state.customStages[WALLETS.PROSPECTION]).toEqual([]);
+    expect(state.contacts[0].id).toBe(created.contact.id);
+    expect(state.contacts[0].stage).toBe('Abordado');
+  });
+
   it('Valida URLs de WhatsApp e Instagram apenas quando destino é válido', () => {
     expect(getWhatsAppUrl('(11) 98888-7777')).toBe('https://wa.me/5511988887777');
     expect(getWhatsAppUrl('12345')).toBeNull();

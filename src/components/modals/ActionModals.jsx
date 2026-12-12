@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, Trash2 } from 'lucide-react';
+import { AlertCircle, Check, Pencil, Trash2, X } from 'lucide-react';
 import {
   CLOSURE_TYPES,
   CLOSURE_TYPE_LABELS,
@@ -836,20 +836,29 @@ export function DeleteContactModal({ contact, open, onOpenChange, onDeleted }) {
 }
 
 export function ManageStagesModal({ group, open, onOpenChange }) {
-  const { customStages, contacts, addCustomStage } = useCrm();
+  const { customStages, contacts, addCustomStage, renameCustomStage, deleteCustomStage } = useCrm();
   const [newStageName, setNewStageName] = useState('');
+  const [editingStage, setEditingStage] = useState(null);
+  const [editingValue, setEditingValue] = useState('');
+  const [deletingStage, setDeletingStage] = useState(null);
+  const [replacementStage, setReplacementStage] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const allStages = getAvailableStagesForGroup(group, customStages, contacts);
-  const defaultSet = new Set((DEFAULT_STAGES[group] || []).map((s) => s.toLowerCase()));
+  const defaultStagesForGroup = DEFAULT_STAGES[group] || [];
+  const defaultSet = new Set(defaultStagesForGroup.map((s) => s.toLowerCase()));
 
   useEffect(() => {
     if (open) {
       setNewStageName('');
+      setEditingStage(null);
+      setEditingValue('');
+      setDeletingStage(null);
+      setReplacementStage(defaultStagesForGroup[0] || '');
       setError('');
     }
-  }, [open]);
+  }, [open, group]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -874,32 +883,232 @@ export function ManageStagesModal({ group, open, onOpenChange }) {
     }
   };
 
+  const handleStartEdit = (stage) => {
+    setDeletingStage(null);
+    setEditingStage(stage);
+    setEditingValue(stage);
+    setError('');
+  };
+
+  const handleSaveRename = async (e, oldStage) => {
+    e.preventDefault();
+    const clean = editingValue.trim();
+    if (!clean) {
+      setError('Informe o novo nome da etapa.');
+      return;
+    }
+    if (clean === oldStage) {
+      setEditingStage(null);
+      return;
+    }
+    if (
+      allStages.some(
+        (s) => s.toLowerCase() === clean.toLowerCase() && s.toLowerCase() !== oldStage.toLowerCase()
+      )
+    ) {
+      setError('Já existe outra etapa com esse nome.');
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    try {
+      await renameCustomStage(group, oldStage, clean);
+      setEditingStage(null);
+      setEditingValue('');
+    } catch (err) {
+      setError(err?.message || 'Não foi possível renomear a etapa.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleStartDelete = (stage) => {
+    setEditingStage(null);
+    setDeletingStage(stage);
+    const alternatives = allStages.filter((s) => s !== stage);
+    setReplacementStage(alternatives[0] || defaultStagesForGroup[0] || '');
+    setError('');
+  };
+
+  const handleConfirmDelete = async (stage, usageCount) => {
+    setSubmitting(true);
+    setError('');
+    try {
+      await deleteCustomStage(group, stage, usageCount > 0 ? replacementStage : '');
+      setDeletingStage(null);
+    } catch (err) {
+      setError(err?.message || 'Não foi possível excluir a etapa.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <ModalDialog
       open={open}
       onOpenChange={onOpenChange}
       title={`Etapas de ${group}`}
-      description="Etapas personalizadas ficam disponíveis na lista, nos filtros e no backup. Valores usados nos cadastros são sempre preservados."
-      maxWidthClass="max-w-[460px]"
+      description="Você pode adicionar, renomear ou excluir etapas personalizadas. Ao renomear, os contatos são atualizados automaticamente."
+      maxWidthClass="max-w-[500px]"
     >
       <div className="space-y-4">
+        {error ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-[6px] border border-[#E6B8B4] bg-[#FCECEB] px-3 py-2 text-[13px] text-status-error"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        ) : null}
+
         <ul className="divide-y divide-brand-stone rounded-[6px] border border-brand-stone bg-brand-ivory/40">
           {allStages.map((stage) => {
             const isDefault = defaultSet.has(stage.toLowerCase());
             const usageCount = contacts.filter(
               (c) => c.group === group && c.stage === stage
             ).length;
+            const isEditing = editingStage === stage;
+            const isDeleting = deletingStage === stage;
+            const alternativeStages = allStages.filter((s) => s !== stage);
+
             return (
-              <li
-                key={stage}
-                className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-[14px]"
-              >
-                <span className="font-medium text-brand-black">{stage}</span>
-                <span className="flex items-center gap-2 text-[12px] text-brand-muted tabular-nums">
-                  <span>{usageCount} {usageCount === 1 ? 'contato' : 'contatos'}</span>
-                  <span className="text-brand-stone">|</span>
-                  <span>{isDefault ? 'Padrão' : 'Personalizada'}</span>
-                </span>
+              <li key={stage} className="px-3.5 py-2.5 text-[14px]">
+                {isEditing ? (
+                  <form
+                    onSubmit={(e) => handleSaveRename(e, stage)}
+                    className="flex items-center gap-2"
+                  >
+                    <label htmlFor="rename-stage-input" className="sr-only">
+                      Novo nome da etapa {stage}
+                    </label>
+                    <input
+                      id="rename-stage-input"
+                      type="text"
+                      autoFocus
+                      value={editingValue}
+                      onChange={(e) => {
+                        setEditingValue(e.target.value);
+                        if (error) setError('');
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.stopPropagation();
+                          setEditingStage(null);
+                          setError('');
+                        }
+                      }}
+                      className="h-8 flex-1 rounded-[5px] border border-brand-black bg-brand-white px-2.5 text-[13px] text-brand-black focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      aria-label="Salvar novo nome"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-[5px] bg-brand-black text-brand-ivory hover:bg-brand-graphite cursor-pointer disabled:opacity-50"
+                    >
+                      <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingStage(null);
+                        setError('');
+                      }}
+                      disabled={submitting}
+                      aria-label="Cancelar edição"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-[5px] border border-brand-stone bg-brand-white text-brand-graphite hover:bg-surface-subtle cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    </button>
+                  </form>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-brand-black break-words min-w-0">
+                      {stage}
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0 text-[12px] text-brand-muted tabular-nums">
+                      <span>
+                        {usageCount} {usageCount === 1 ? 'contato' : 'contatos'}
+                      </span>
+                      <span className="text-brand-stone">|</span>
+                      <span>{isDefault ? 'Padrão' : 'Personalizada'}</span>
+                      {!isDefault ? (
+                        <div className="ml-1 flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleStartEdit(stage)}
+                            disabled={submitting}
+                            aria-label={`Renomear etapa ${stage}`}
+                            title="Renomear etapa"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-brand-graphite hover:bg-surface-subtle hover:text-brand-black cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleStartDelete(stage)}
+                            disabled={submitting}
+                            aria-label={`Excluir etapa ${stage}`}
+                            title="Excluir etapa"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-brand-muted hover:bg-[#FCECEB] hover:text-status-error cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                )}
+
+                {isDeleting ? (
+                  <div className="mt-2.5 rounded-[6px] border border-[#E6B8B4] bg-[#FCECEB]/70 p-2.5 space-y-2 text-[12px]">
+                    {usageCount > 0 ? (
+                      <>
+                        <p className="text-brand-black">
+                          Esta etapa tem{' '}
+                          <strong>
+                            {usageCount} {usageCount === 1 ? 'contato' : 'contatos'}
+                          </strong>
+                          . Escolha para qual etapa movê-los antes de excluir:
+                        </p>
+                        <select
+                          aria-label="Etapa de destino para os contatos"
+                          value={replacementStage}
+                          onChange={(e) => setReplacementStage(e.target.value)}
+                          className="h-8 w-full rounded-[5px] border border-brand-stone bg-brand-white px-2 text-[13px] text-brand-black focus:border-brand-black focus:outline-none"
+                        >
+                          {alternativeStages.map((alt) => (
+                            <option key={alt} value={alt}>
+                              {alt}
+                            </option>
+                          ))}
+                        </select>
+                      </>
+                    ) : (
+                      <p className="text-brand-black">
+                        Excluir a etapa personalizada <strong>{stage}</strong>?
+                      </p>
+                    )}
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setDeletingStage(null)}
+                        disabled={submitting}
+                      >
+                        Cancelar
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() => handleConfirmDelete(stage, usageCount)}
+                        disabled={submitting}
+                      >
+                        {usageCount > 0 ? 'Mover e excluir' : 'Confirmar exclusão'}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
               </li>
             );
           })}
@@ -928,7 +1137,6 @@ export function ManageStagesModal({ group, open, onOpenChange }) {
               Adicionar
             </Button>
           </div>
-          {error ? <p className="text-[13px] text-status-error">{error}</p> : null}
         </form>
       </div>
     </ModalDialog>

@@ -15,7 +15,9 @@ import {
   atomicAddCustomStage,
   atomicCreateContact,
   atomicDeleteContact,
+  atomicDeleteCustomStage,
   atomicMutateContact,
+  atomicRenameCustomStage,
   atomicRestoreDatabase,
   DB_NAME,
   readAllState,
@@ -221,6 +223,14 @@ export const crmRepository = {
 
   async addCustomStage(group, stageName, dbName = DB_NAME) {
     return atomicAddCustomStage(group, stageName, dbName);
+  },
+
+  async renameCustomStage(group, oldName, newName, dbName = DB_NAME) {
+    return atomicRenameCustomStage(group, oldName, newName, dbName);
+  },
+
+  async deleteCustomStage(group, stageName, replacementStage = '', dbName = DB_NAME) {
+    return atomicDeleteCustomStage(group, stageName, replacementStage, dbName);
   },
 
   async savePreferences(preferences, dbName = DB_NAME) {

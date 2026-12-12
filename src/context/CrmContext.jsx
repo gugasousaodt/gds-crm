@@ -263,6 +263,57 @@ export function CrmProvider({
     [repo, showToast]
   );
 
+  const renameCustomStage = useCallback(
+    async (group, oldName, newName) => {
+      const result = await repo.renameCustomStage(group, oldName, newName);
+      if (result?.customStages) {
+        setCustomStages(result.customStages);
+      }
+      if (Array.isArray(result?.updatedContacts) && result.updatedContacts.length > 0) {
+        const updatedMap = new Map(result.updatedContacts.map((c) => [c.id, c]));
+        setContacts((prev) => prev.map((c) => updatedMap.get(c.id) || c));
+      }
+      // Atualiza filtro ativo caso estivesse filtrando pela etapa antiga
+      setFiltersByView((prev) => {
+        const next = { ...prev };
+        for (const key of ['prospeccao', 'clientes', 'encerrados']) {
+          if (next[key]?.stage === oldName) {
+            next[key] = { ...next[key], stage: newName.trim() };
+          }
+        }
+        return next;
+      });
+      showToast(`Etapa renomeada para "${newName.trim()}".`, 'success');
+      return result;
+    },
+    [repo, showToast]
+  );
+
+  const deleteCustomStage = useCallback(
+    async (group, stageName, replacementStage = '') => {
+      const result = await repo.deleteCustomStage(group, stageName, replacementStage);
+      if (result?.customStages) {
+        setCustomStages(result.customStages);
+      }
+      if (Array.isArray(result?.updatedContacts) && result.updatedContacts.length > 0) {
+        const updatedMap = new Map(result.updatedContacts.map((c) => [c.id, c]));
+        setContacts((prev) => prev.map((c) => updatedMap.get(c.id) || c));
+      }
+      setFiltersByView((prev) => {
+        const next = { ...prev };
+        for (const key of ['prospeccao', 'clientes', 'encerrados']) {
+          if (next[key]?.stage === stageName) {
+            next[key] = { ...next[key], stage: '' };
+          }
+        }
+        return next;
+      });
+      showToast(`Etapa "${stageName}" excluída.`, 'success');
+      return result;
+    },
+    [repo, showToast]
+  );
+
   const exportBackupJson = useCallback(async () => {
     const { payload, meta: nextMeta } = await repo.exportBackup();
     setMeta(nextMeta);
@@ -357,6 +408,8 @@ export function CrmProvider({
       reactivateContact,
       deleteContact,
       addCustomStage,
+      renameCustomStage,
+      deleteCustomStage,
       exportBackupJson,
       restoreBackupData,
       isConflictError: (err) => err instanceof ConflictError || err?.code === 'CONFLICT',
@@ -399,6 +452,8 @@ export function CrmProvider({
       reactivateContact,
       deleteContact,
       addCustomStage,
+      renameCustomStage,
+      deleteCustomStage,
       exportBackupJson,
       restoreBackupData,
     ]

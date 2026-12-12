@@ -410,6 +410,100 @@ export const supabaseRepository = {
     return check.value;
   },
 
+  async renameCustomStage(group, oldName, newName) {
+    const fromStage = (oldName || '').trim();
+    const toStage = (newName || '').trim();
+    if (!fromStage || !toStage) throw new Error('Informe o novo nome da etapa.');
+
+    const client = requireClient();
+    const settings = await fetchSettings();
+    const list = Array.isArray(settings.customStages[group]) ? settings.customStages[group] : [];
+    const defaults = (DEFAULT_STAGES[group] || []).map((s) => s.toLowerCase());
+
+    if (defaults.includes(toStage.toLowerCase())) {
+      throw new Error('Já existe uma etapa padrão com esse nome.');
+    }
+    const duplicate = list.some(
+      (s) => s.toLowerCase() === toStage.toLowerCase() && s.toLowerCase() !== fromStage.toLowerCase()
+    );
+    if (duplicate) {
+      throw new Error('Já existe outra etapa personalizada com esse nome.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextList = list.some((s) => s.toLowerCase() === fromStage.toLowerCase())
+      ? list.map((s) => (s.toLowerCase() === fromStage.toLowerCase() ? toStage : s))
+      : [...list, toStage];
+    const nextStages = { ...settings.customStages, [group]: nextList };
+
+    const { data: updatedRows, error: contactsErr } = await client
+      .from('crm_contacts')
+      .update({ stage: toStage, updated_at: nowIso })
+      .eq('wallet_group', group)
+      .eq('stage', fromStage)
+      .select('*');
+
+    if (contactsErr) throw new Error(contactsErr.message);
+
+    const { error: settingsErr } = await client.from('crm_user_settings').upsert(
+      {
+        custom_stages: nextStages,
+        preferences: settings.preferences,
+        meta: settings.meta,
+        updated_at: nowIso,
+      },
+      { onConflict: 'user_id' }
+    );
+    if (settingsErr) throw new Error(settingsErr.message);
+
+    broadcastRemoteChange({ type: 'settings_updated' });
+    return {
+      customStages: nextStages,
+      updatedContacts: (updatedRows || []).map(rowToContact),
+    };
+  },
+
+  async deleteCustomStage(group, stageName, replacementStage = '') {
+    const targetStage = (stageName || '').trim();
+    const fallbackStage = (replacementStage || '').trim() || (DEFAULT_STAGES[group] || [])[0] || '';
+    if (!targetStage) throw new Error('Etapa inválida.');
+
+    const client = requireClient();
+    const settings = await fetchSettings();
+    const list = Array.isArray(settings.customStages[group]) ? settings.customStages[group] : [];
+    const nowIso = new Date().toISOString();
+    const nextStages = {
+      ...settings.customStages,
+      [group]: list.filter((s) => s.toLowerCase() !== targetStage.toLowerCase()),
+    };
+
+    const { data: updatedRows, error: contactsErr } = await client
+      .from('crm_contacts')
+      .update({ stage: fallbackStage, updated_at: nowIso })
+      .eq('wallet_group', group)
+      .eq('stage', targetStage)
+      .select('*');
+
+    if (contactsErr) throw new Error(contactsErr.message);
+
+    const { error: settingsErr } = await client.from('crm_user_settings').upsert(
+      {
+        custom_stages: nextStages,
+        preferences: settings.preferences,
+        meta: settings.meta,
+        updated_at: nowIso,
+      },
+      { onConflict: 'user_id' }
+    );
+    if (settingsErr) throw new Error(settingsErr.message);
+
+    broadcastRemoteChange({ type: 'settings_updated' });
+    return {
+      customStages: nextStages,
+      updatedContacts: (updatedRows || []).map(rowToContact),
+    };
+  },
+
   async exportBackup() {
     const state = await this.loadAll();
     const nowIso = new Date().toISOString();

@@ -406,6 +406,153 @@ export async function atomicAddCustomStage(group, stageName, dbName = DB_NAME) {
   });
 }
 
+export async function atomicRenameCustomStage(group, oldName, newName, dbName = DB_NAME) {
+  const fromStage = (oldName || '').trim();
+  const toStage = (newName || '').trim();
+  if (!fromStage || !toStage) throw new Error('Informe o novo nome da etapa.');
+
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['contacts', 'settings'], 'readwrite');
+    const contactsStore = tx.objectStore('contacts');
+    const settingsStore = tx.objectStore('settings');
+
+    let nextStages = null;
+    const updatedContacts = [];
+    const nowIso = new Date().toISOString();
+
+    const stagesReq = settingsStore.get('customStages');
+    stagesReq.onsuccess = () => {
+      const current = {
+        ...defaultCustomStages(),
+        ...(stagesReq.result?.value || {}),
+      };
+      const list = Array.isArray(current[group]) ? current[group] : [];
+      const defaults = (DEFAULT_STAGES[group] || []).map((s) => s.toLowerCase());
+
+      if (defaults.includes(toStage.toLowerCase())) {
+        tx.abort();
+        reject(new Error('Já existe uma etapa padrão com esse nome.'));
+        return;
+      }
+
+      const duplicate = list.some(
+        (s) => s.toLowerCase() === toStage.toLowerCase() && s.toLowerCase() !== fromStage.toLowerCase()
+      );
+      if (duplicate) {
+        tx.abort();
+        reject(new Error('Já existe outra etapa personalizada com esse nome.'));
+        return;
+      }
+
+      const replaced = list.some((s) => s.toLowerCase() === fromStage.toLowerCase())
+        ? list.map((s) => (s.toLowerCase() === fromStage.toLowerCase() ? toStage : s))
+        : [...list, toStage];
+
+      nextStages = { ...current, [group]: replaced };
+      settingsStore.put({ key: 'customStages', value: nextStages });
+
+      const allContactsReq = contactsStore.getAll();
+      allContactsReq.onsuccess = () => {
+        const all = allContactsReq.result || [];
+        for (const contact of all) {
+          if (contact.group === group && contact.stage === fromStage) {
+            const updated = {
+              ...contact,
+              stage: toStage,
+              version: (contact.version || 1) + 1,
+              updatedAt: nowIso,
+            };
+            contactsStore.put(updated);
+            updatedContacts.push(updated);
+          }
+        }
+      };
+      allContactsReq.onerror = () => {
+        tx.abort();
+        reject(allContactsReq.error);
+      };
+    };
+    stagesReq.onerror = () => {
+      tx.abort();
+      reject(stagesReq.error);
+    };
+
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'settings_updated' });
+      resolve({ customStages: nextStages, updatedContacts });
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao renomear etapa.'));
+  });
+}
+
+export async function atomicDeleteCustomStage(
+  group,
+  stageName,
+  replacementStage = '',
+  dbName = DB_NAME
+) {
+  const targetStage = (stageName || '').trim();
+  const fallbackStage = (replacementStage || '').trim() || (DEFAULT_STAGES[group] || [])[0] || '';
+  if (!targetStage) throw new Error('Etapa inválida.');
+
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['contacts', 'settings'], 'readwrite');
+    const contactsStore = tx.objectStore('contacts');
+    const settingsStore = tx.objectStore('settings');
+
+    let nextStages = null;
+    const updatedContacts = [];
+    const nowIso = new Date().toISOString();
+
+    const stagesReq = settingsStore.get('customStages');
+    stagesReq.onsuccess = () => {
+      const current = {
+        ...defaultCustomStages(),
+        ...(stagesReq.result?.value || {}),
+      };
+      const list = Array.isArray(current[group]) ? current[group] : [];
+      nextStages = {
+        ...current,
+        [group]: list.filter((s) => s.toLowerCase() !== targetStage.toLowerCase()),
+      };
+      settingsStore.put({ key: 'customStages', value: nextStages });
+
+      const allContactsReq = contactsStore.getAll();
+      allContactsReq.onsuccess = () => {
+        const all = allContactsReq.result || [];
+        for (const contact of all) {
+          if (contact.group === group && contact.stage === targetStage) {
+            const updated = {
+              ...contact,
+              stage: fallbackStage,
+              version: (contact.version || 1) + 1,
+              updatedAt: nowIso,
+            };
+            contactsStore.put(updated);
+            updatedContacts.push(updated);
+          }
+        }
+      };
+      allContactsReq.onerror = () => {
+        tx.abort();
+        reject(allContactsReq.error);
+      };
+    };
+    stagesReq.onerror = () => {
+      tx.abort();
+      reject(stagesReq.error);
+    };
+
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'settings_updated' });
+      resolve({ customStages: nextStages, updatedContacts });
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao excluir etapa.'));
+  });
+}
+
 export async function saveSetting(key, value, dbName = DB_NAME) {
   const db = await openDatabase(dbName);
   return new Promise((resolve, reject) => {
