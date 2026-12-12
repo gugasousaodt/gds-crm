@@ -182,7 +182,8 @@ export function ContactDrawer() {
   const [eventSubmitting, setEventSubmitting] = useState(false);
   const [eventError, setEventError] = useState('');
 
-  // Edição/exclusão inline de itens da linha do tempo
+  // Edição/exclusão inline de itens da linha do tempo (sob demanda)
+  const [timelineEditMode, setTimelineEditMode] = useState(false);
   const [editingEventId, setEditingEventId] = useState(null);
   const [editEventSummary, setEditEventSummary] = useState('');
   const [editEventDetails, setEditEventDetails] = useState('');
@@ -234,6 +235,7 @@ export function ContactDrawer() {
       setEventType(EVENT_TYPES.NOTE);
       setEventText('');
       setEventError('');
+      setTimelineEditMode(false);
       setEditingEventId(null);
       setDeletingEventId(null);
       setEditEventError('');
@@ -981,14 +983,49 @@ export function ContactDrawer() {
 
           {/* Última interação em destaque + Linha do tempo */}
           <section aria-label="Interações e histórico" className="border-b border-brand-stone px-5 py-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="font-heading text-[14px] font-bold text-brand-black">
                 Última interação e linha do tempo
               </h3>
-              <span className="text-[12px] text-brand-muted tabular-nums">
-                {selectedContactEvents.length}{' '}
-                {selectedContactEvents.length === 1 ? 'registro' : 'registros'}
-              </span>
+              <div className="flex items-center gap-3">
+                <span className="text-[12px] text-brand-muted tabular-nums">
+                  {selectedContactEvents.length}{' '}
+                  {selectedContactEvents.length === 1 ? 'registro' : 'registros'}
+                </span>
+                {selectedContactEvents.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTimelineEditMode((prev) => {
+                        const next = !prev;
+                        if (!next) {
+                          setEditingEventId(null);
+                          setDeletingEventId(null);
+                          setEditEventError('');
+                        }
+                        return next;
+                      });
+                    }}
+                    className={`inline-flex items-center gap-1 text-[12px] font-medium cursor-pointer ${
+                      timelineEditMode
+                        ? 'text-brand-accent hover:text-brand-accent-hover'
+                        : 'text-brand-graphite hover:text-brand-black'
+                    }`}
+                  >
+                    {timelineEditMode ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                        <span>Concluir</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        <span>Editar</span>
+                      </>
+                    )}
+                  </button>
+                ) : null}
+              </div>
             </div>
 
             {/* Destaque da última interação */}
@@ -1210,27 +1247,31 @@ export function ContactDrawer() {
                                   ? formatEventTimestamp(ev.occurredAt)
                                   : 'Data não informada (legado)'}
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => handleStartEditEvent(ev)}
-                                aria-label="Editar registro da linha do tempo"
-                                title="Editar texto ou data"
-                                className="inline-flex h-6 w-6 items-center justify-center rounded-[4px] text-brand-muted hover:bg-surface-subtle hover:text-brand-black cursor-pointer"
-                              >
-                                <Pencil className="h-3 w-3" strokeWidth={1.75} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingEventId(null);
-                                  setDeletingEventId(ev.id);
-                                }}
-                                aria-label="Excluir registro da linha do tempo"
-                                title="Excluir registro"
-                                className="inline-flex h-6 w-6 items-center justify-center rounded-[4px] text-brand-muted hover:bg-[#FCECEB] hover:text-status-error cursor-pointer"
-                              >
-                                <Trash2 className="h-3 w-3" strokeWidth={1.75} />
-                              </button>
+                              {timelineEditMode ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStartEditEvent(ev)}
+                                    aria-label="Editar registro da linha do tempo"
+                                    title="Editar texto ou data"
+                                    className="inline-flex h-6 w-6 items-center justify-center rounded-[4px] text-brand-muted hover:bg-surface-subtle hover:text-brand-black cursor-pointer"
+                                  >
+                                    <Pencil className="h-3 w-3" strokeWidth={1.75} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingEventId(null);
+                                      setDeletingEventId(ev.id);
+                                    }}
+                                    aria-label="Excluir registro da linha do tempo"
+                                    title="Excluir registro"
+                                    className="inline-flex h-6 w-6 items-center justify-center rounded-[4px] text-brand-muted hover:bg-[#FCECEB] hover:text-status-error cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3 w-3" strokeWidth={1.75} />
+                                  </button>
+                                </>
+                              ) : null}
                             </div>
                           </div>
 
