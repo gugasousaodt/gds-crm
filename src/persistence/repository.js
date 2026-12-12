@@ -16,9 +16,11 @@ import {
   atomicCreateContact,
   atomicDeleteContact,
   atomicDeleteCustomStage,
+  atomicDeleteEvent,
   atomicMutateContact,
   atomicRenameCustomStage,
   atomicRestoreDatabase,
+  atomicUpdateEvent,
   DB_NAME,
   readAllState,
   saveSetting,
@@ -219,6 +221,14 @@ export const crmRepository = {
 
   async deleteContact(contactId, dbName = DB_NAME) {
     return atomicDeleteContact(contactId, dbName);
+  },
+
+  async updateEvent(eventId, patch, dbName = DB_NAME) {
+    return atomicUpdateEvent(eventId, patch, dbName);
+  },
+
+  async deleteEvent(eventId, dbName = DB_NAME) {
+    return atomicDeleteEvent(eventId, dbName);
   },
 
   async addCustomStage(group, stageName, dbName = DB_NAME) {

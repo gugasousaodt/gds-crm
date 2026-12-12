@@ -394,6 +394,36 @@ describe('GDS CRM: Domínio, Persistência IndexedDB, Indicadores e Backup', () 
     expect(state.contacts[0].stage).toBe('Abordado');
   });
 
+  it('Edita texto/data e exclui registros da linha do tempo', async () => {
+    const db = freshDbName('timeline_edit_delete');
+    const created = await crmRepository.createLead({ businessName: 'Clínica Patrícia' }, db);
+    const recorded = await crmRepository.recordManualEvent(
+      created.contact.id,
+      { type: EVENT_TYPES.NOTE, details: 'Texto inicial com erro' },
+      created.contact.version,
+      db
+    );
+    const evId = recorded.events[0].id;
+    const correctedIso = new Date(2026, 8, 4, 15, 30, 0).toISOString();
+
+    const updated = await crmRepository.updateEvent(
+      evId,
+      {
+        summary: 'Texto corrigido completo',
+        details: 'Texto corrigido completo',
+        occurredAt: correctedIso,
+        dateProven: true,
+      },
+      db
+    );
+    expect(updated.details).toBe('Texto corrigido completo');
+    expect(updated.occurredAt).toBe(correctedIso);
+
+    await crmRepository.deleteEvent(evId, db);
+    const state = await crmRepository.loadAll(db);
+    expect(state.events).toHaveLength(0);
+  });
+
   it('Valida URLs de WhatsApp e Instagram apenas quando destino é válido', () => {
     expect(getWhatsAppUrl('(11) 98888-7777')).toBe('https://wa.me/5511988887777');
     expect(getWhatsAppUrl('12345')).toBeNull();

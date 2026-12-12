@@ -374,6 +374,64 @@ export async function atomicDeleteContact(contactId, dbName = DB_NAME) {
   });
 }
 
+export async function atomicUpdateEvent(eventId, patch, dbName = DB_NAME) {
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['events'], 'readwrite');
+    const store = tx.objectStore('events');
+    let savedEvent = null;
+
+    const getReq = store.get(eventId);
+    getReq.onsuccess = () => {
+      const current = getReq.result;
+      if (!current) {
+        tx.abort();
+        reject(new NotFoundError('Registro da linha do tempo não encontrado.'));
+        return;
+      }
+
+      const nextOccurredAt =
+        patch.occurredAt !== undefined ? patch.occurredAt : current.occurredAt;
+      const nextDateProven =
+        patch.dateProven !== undefined
+          ? Boolean(patch.dateProven && nextOccurredAt)
+          : Boolean(nextOccurredAt);
+
+      savedEvent = {
+        ...current,
+        summary: patch.summary !== undefined ? String(patch.summary).trim() : current.summary,
+        details: patch.details !== undefined ? String(patch.details).trim() : current.details,
+        occurredAt: nextDateProven ? nextOccurredAt : null,
+        dateProven: nextDateProven,
+      };
+      store.put(savedEvent);
+    };
+    getReq.onerror = () => {
+      tx.abort();
+      reject(getReq.error);
+    };
+
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'event_updated', eventId });
+      resolve(savedEvent);
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao atualizar registro.'));
+  });
+}
+
+export async function atomicDeleteEvent(eventId, dbName = DB_NAME) {
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['events'], 'readwrite');
+    tx.objectStore('events').delete(eventId);
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'event_deleted', eventId });
+      resolve(true);
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao excluir registro.'));
+  });
+}
+
 export async function atomicAddCustomStage(group, stageName, dbName = DB_NAME) {
   const clean = (stageName || '').trim();
   if (!clean) throw new Error('Informe o nome da nova etapa.');

@@ -211,6 +211,26 @@ export function CrmProvider({
     [repo, applyMutationResult, showToast]
   );
 
+  const updateTimelineEvent = useCallback(
+    async (eventId, patch) => {
+      const updated = await repo.updateEvent(eventId, patch);
+      setEvents((prev) => prev.map((ev) => (ev.id === eventId ? updated : ev)));
+      showToast('Registro da linha do tempo atualizado.', 'success');
+      return updated;
+    },
+    [repo, showToast]
+  );
+
+  const deleteTimelineEvent = useCallback(
+    async (eventId) => {
+      await repo.deleteEvent(eventId);
+      setEvents((prev) => prev.filter((ev) => ev.id !== eventId));
+      showToast('Registro removido da linha do tempo.', 'success');
+      return true;
+    },
+    [repo, showToast]
+  );
+
   const registerSale = useCallback(
     async (contactId, payload, expectedVersion) => {
       const result = await repo.registerSale(contactId, payload, expectedVersion);
@@ -403,6 +423,8 @@ export function CrmProvider({
       completeNextAction,
       rescheduleNextAction,
       recordManualEvent,
+      updateTimelineEvent,
+      deleteTimelineEvent,
       registerSale,
       closeContactAction,
       reactivateContact,
@@ -447,6 +469,8 @@ export function CrmProvider({
       completeNextAction,
       rescheduleNextAction,
       recordManualEvent,
+      updateTimelineEvent,
+      deleteTimelineEvent,
       registerSale,
       closeContactAction,
       reactivateContact,

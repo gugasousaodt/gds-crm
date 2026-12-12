@@ -55,6 +55,22 @@ import {
 import { Button } from '../ui/Button.jsx';
 import { ComboInput } from '../ui/ComboInput.jsx';
 
+function toLocalDateTimeInput(isoString) {
+  if (!isoString) return '';
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function fromLocalDateTimeInput(value) {
+  const trimmed = (value || '').trim();
+  if (!trimmed) return null;
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString();
+}
+
 function buildEditableDraft(contact) {
   return {
     businessName: contact.businessName || '',
@@ -140,6 +156,8 @@ export function ContactDrawer() {
     changeStage,
     updateContact,
     recordManualEvent,
+    updateTimelineEvent,
+    deleteTimelineEvent,
     reactivateContact,
     isConflictError,
   } = useCrm();
@@ -163,6 +181,15 @@ export function ContactDrawer() {
   const [syncStageOnEvent, setSyncStageOnEvent] = useState(true);
   const [eventSubmitting, setEventSubmitting] = useState(false);
   const [eventError, setEventError] = useState('');
+
+  // Edição/exclusão inline de itens da linha do tempo
+  const [editingEventId, setEditingEventId] = useState(null);
+  const [editEventSummary, setEditEventSummary] = useState('');
+  const [editEventDetails, setEditEventDetails] = useState('');
+  const [editEventDateTime, setEditEventDateTime] = useState('');
+  const [editEventSaving, setEditEventSaving] = useState(false);
+  const [editEventError, setEditEventError] = useState('');
+  const [deletingEventId, setDeletingEventId] = useState(null);
 
   // Seções recolhíveis
   const [openSections, setOpenSections] = useState({
@@ -207,6 +234,9 @@ export function ContactDrawer() {
       setEventType(EVENT_TYPES.NOTE);
       setEventText('');
       setEventError('');
+      setEditingEventId(null);
+      setDeletingEventId(null);
+      setEditEventError('');
       setOpenSections({
         contato: false,
         oportunidade: false,
@@ -355,6 +385,76 @@ export function ContactDrawer() {
       setSaveError(err?.message || 'Não foi possível atualizar a próxima ação.');
     } finally {
       setActionSaving(false);
+    }
+  };
+
+  const handleStartEditEvent = (ev) => {
+    setDeletingEventId(null);
+    setEditingEventId(ev.id);
+    setEditEventSummary(ev.summary || '');
+    setEditEventDetails(ev.details || ev.summary || '');
+    setEditEventDateTime(ev.dateProven ? toLocalDateTimeInput(ev.occurredAt) : '');
+    setEditEventError('');
+  };
+
+  const handleSaveEditEvent = async (e, ev) => {
+    e.preventDefault();
+    if (editEventSaving) return;
+    setEditEventError('');
+
+    const isNoteLike = ev.type === EVENT_TYPES.NOTE || ev.type === EVENT_TYPES.LEGACY_NOTE;
+    const cleanedDetails = editEventDetails.trim();
+    const cleanedSummary = isNoteLike
+      ? cleanedDetails.slice(0, 120)
+      : editEventSummary.trim();
+
+    if (isNoteLike && !cleanedDetails) {
+      setEditEventError('O texto da nota não pode ficar vazio.');
+      return;
+    }
+    if (!isNoteLike && !cleanedSummary) {
+      setEditEventError('O resumo do registro não pode ficar vazio.');
+      return;
+    }
+
+    let nextOccurredAt = ev.occurredAt;
+    if (editEventDateTime.trim()) {
+      const parsedIso = fromLocalDateTimeInput(editEventDateTime);
+      if (!parsedIso) {
+        setEditEventError('Data ou hora inválida.');
+        return;
+      }
+      nextOccurredAt = parsedIso;
+    } else if (ev.type === EVENT_TYPES.LEGACY_NOTE) {
+      nextOccurredAt = null;
+    }
+
+    setEditEventSaving(true);
+    try {
+      await updateTimelineEvent(ev.id, {
+        summary: cleanedSummary,
+        details: isNoteLike ? cleanedDetails : editEventDetails.trim(),
+        occurredAt: nextOccurredAt,
+        dateProven: Boolean(nextOccurredAt),
+      });
+      setEditingEventId(null);
+    } catch (err) {
+      setEditEventError(err?.message || 'Não foi possível salvar a edição.');
+    } finally {
+      setEditEventSaving(false);
+    }
+  };
+
+  const handleConfirmDeleteEvent = async (eventId) => {
+    if (editEventSaving) return;
+    setEditEventSaving(true);
+    try {
+      await deleteTimelineEvent(eventId);
+      setDeletingEventId(null);
+    } catch (err) {
+      setSaveError(err?.message || 'Não foi possível excluir o registro.');
+    } finally {
+      setEditEventSaving(false);
     }
   };
 
@@ -983,36 +1083,200 @@ export function ContactDrawer() {
             {/* Lista cronológica */}
             {selectedContactEvents.length > 0 ? (
               <ol className="mt-4 space-y-3 border-l border-brand-stone pl-4">
-                {selectedContactEvents.map((ev) => (
-                  <li key={ev.id} className="relative text-[13px]">
-                    <span
-                      aria-hidden="true"
-                      className={`absolute -left-[21px] top-1.5 h-2 w-2 rounded-full ${
-                        ev.type === EVENT_TYPES.SALE
-                          ? 'bg-status-success'
-                          : ev.type === EVENT_TYPES.FIRST_APPROACH ||
-                              ev.type === EVENT_TYPES.PROPOSAL_SENT ||
-                              ev.type === EVENT_TYPES.PREVIEW_SENT
-                            ? 'bg-brand-accent'
-                            : 'bg-brand-stone'
-                      }`}
-                    />
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-                      <span className="font-semibold text-brand-black">
-                        {EVENT_LABELS[ev.type] || 'Evento'}
-                      </span>
-                      <span className="text-[12px] text-brand-muted tabular-nums">
-                        {ev.dateProven
-                          ? formatEventTimestamp(ev.occurredAt)
-                          : 'Data não informada (legado)'}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-brand-graphite break-words">{ev.summary}</p>
-                    {ev.details && ev.details !== ev.summary ? (
-                      <p className="mt-0.5 text-brand-muted break-words">{ev.details}</p>
-                    ) : null}
-                  </li>
-                ))}
+                {selectedContactEvents.map((ev) => {
+                  const isNoteLike =
+                    ev.type === EVENT_TYPES.NOTE || ev.type === EVENT_TYPES.LEGACY_NOTE;
+                  const isEditingThis = editingEventId === ev.id;
+                  const isDeletingThis = deletingEventId === ev.id;
+
+                  return (
+                    <li key={ev.id} className="relative text-[13px]">
+                      <span
+                        aria-hidden="true"
+                        className={`absolute -left-[21px] top-1.5 h-2 w-2 rounded-full ${
+                          ev.type === EVENT_TYPES.SALE
+                            ? 'bg-status-success'
+                            : ev.type === EVENT_TYPES.FIRST_APPROACH ||
+                                ev.type === EVENT_TYPES.PROPOSAL_SENT ||
+                                ev.type === EVENT_TYPES.PREVIEW_SENT
+                              ? 'bg-brand-accent'
+                              : 'bg-brand-stone'
+                        }`}
+                      />
+
+                      {isEditingThis ? (
+                        <form
+                          onSubmit={(e) => handleSaveEditEvent(e, ev)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') {
+                              e.stopPropagation();
+                              setEditingEventId(null);
+                              setEditEventError('');
+                            }
+                          }}
+                          className="rounded-[6px] border border-brand-black bg-brand-ivory/50 p-3 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-brand-black">
+                              Editar: {EVENT_LABELS[ev.type] || 'Evento'}
+                            </span>
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor={`edit-ev-dt-${ev.id}`}
+                              className="block text-[11px] font-medium text-brand-graphite"
+                            >
+                              Data e hora
+                            </label>
+                            <input
+                              id={`edit-ev-dt-${ev.id}`}
+                              type="datetime-local"
+                              value={editEventDateTime}
+                              onChange={(e) => setEditEventDateTime(e.target.value)}
+                              className="mt-1 h-8 w-full rounded-[5px] border border-brand-stone bg-brand-white px-2 text-[12px] tabular-nums text-brand-black focus:border-brand-black focus:outline-none"
+                            />
+                          </div>
+
+                          {!isNoteLike ? (
+                            <div>
+                              <label
+                                htmlFor={`edit-ev-sum-${ev.id}`}
+                                className="block text-[11px] font-medium text-brand-graphite"
+                              >
+                                Resumo
+                              </label>
+                              <input
+                                id={`edit-ev-sum-${ev.id}`}
+                                type="text"
+                                value={editEventSummary}
+                                onChange={(e) => setEditEventSummary(e.target.value)}
+                                className="mt-1 h-8 w-full rounded-[5px] border border-brand-stone bg-brand-white px-2.5 text-[13px] text-brand-black focus:border-brand-black focus:outline-none"
+                              />
+                            </div>
+                          ) : null}
+
+                          <div>
+                            <label
+                              htmlFor={`edit-ev-det-${ev.id}`}
+                              className="block text-[11px] font-medium text-brand-graphite"
+                            >
+                              {isNoteLike ? 'Texto da nota' : 'Observação (opcional)'}
+                            </label>
+                            <textarea
+                              id={`edit-ev-det-${ev.id}`}
+                              rows={3}
+                              value={editEventDetails}
+                              onChange={(e) => setEditEventDetails(e.target.value)}
+                              className="mt-1 w-full rounded-[5px] border border-brand-stone bg-brand-white px-2.5 py-1.5 text-[13px] text-brand-black focus:border-brand-black focus:outline-none"
+                            />
+                          </div>
+
+                          {editEventError ? (
+                            <p className="text-[12px] text-status-error">{editEventError}</p>
+                          ) : null}
+
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setEditingEventId(null);
+                                setEditEventError('');
+                              }}
+                              disabled={editEventSaving}
+                            >
+                              Cancelar
+                            </Button>
+                            <Button
+                              size="sm"
+                              type="submit"
+                              variant="primary"
+                              disabled={editEventSaving}
+                            >
+                              {editEventSaving ? 'Salvando...' : 'Salvar'}
+                            </Button>
+                          </div>
+                        </form>
+                      ) : (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                            <span className="font-semibold text-brand-black">
+                              {EVENT_LABELS[ev.type] || 'Evento'}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[12px] text-brand-muted tabular-nums">
+                                {ev.dateProven
+                                  ? formatEventTimestamp(ev.occurredAt)
+                                  : 'Data não informada (legado)'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleStartEditEvent(ev)}
+                                aria-label="Editar registro da linha do tempo"
+                                title="Editar texto ou data"
+                                className="inline-flex h-6 w-6 items-center justify-center rounded-[4px] text-brand-muted hover:bg-surface-subtle hover:text-brand-black cursor-pointer"
+                              >
+                                <Pencil className="h-3 w-3" strokeWidth={1.75} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingEventId(null);
+                                  setDeletingEventId(ev.id);
+                                }}
+                                aria-label="Excluir registro da linha do tempo"
+                                title="Excluir registro"
+                                className="inline-flex h-6 w-6 items-center justify-center rounded-[4px] text-brand-muted hover:bg-[#FCECEB] hover:text-status-error cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3" strokeWidth={1.75} />
+                              </button>
+                            </div>
+                          </div>
+
+                          {isNoteLike ? (
+                            <p className="mt-0.5 text-brand-graphite break-words whitespace-pre-line">
+                              {ev.details || ev.summary}
+                            </p>
+                          ) : (
+                            <>
+                              <p className="mt-0.5 text-brand-graphite break-words">{ev.summary}</p>
+                              {ev.details && ev.details !== ev.summary ? (
+                                <p className="mt-0.5 text-brand-muted break-words whitespace-pre-line">
+                                  {ev.details}
+                                </p>
+                              ) : null}
+                            </>
+                          )}
+
+                          {isDeletingThis ? (
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[5px] border border-[#E6B8B4] bg-[#FCECEB]/75 px-2.5 py-2 text-[12px]">
+                              <span className="text-brand-black">Excluir este registro?</span>
+                              <div className="flex items-center gap-1.5">
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setDeletingEventId(null)}
+                                  disabled={editEventSaving}
+                                >
+                                  Cancelar
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="danger"
+                                  onClick={() => handleConfirmDeleteEvent(ev.id)}
+                                  disabled={editEventSaving}
+                                >
+                                  Excluir
+                                </Button>
+                              </div>
+                            </div>
+                          ) : null}
+                        </>
+                      )}
+                    </li>
+                  );
+                })}
               </ol>
             ) : null}
           </section>

@@ -385,6 +385,36 @@ export const supabaseRepository = {
     return true;
   },
 
+  async updateEvent(eventId, patch) {
+    const client = requireClient();
+    const updateBody = {};
+    if (patch.summary !== undefined) updateBody.summary = String(patch.summary).trim();
+    if (patch.details !== undefined) updateBody.details = String(patch.details).trim();
+    if (patch.occurredAt !== undefined) {
+      updateBody.occurred_at = patch.occurredAt || null;
+      updateBody.date_proven = Boolean(patch.occurredAt);
+    }
+
+    const { data, error } = await client
+      .from('crm_events')
+      .update(updateBody)
+      .eq('id', eventId)
+      .select('*')
+      .single();
+
+    if (error) throw new Error(error.message || 'Não foi possível atualizar o registro.');
+    broadcastRemoteChange({ type: 'event_updated', eventId });
+    return rowToEvent(data);
+  },
+
+  async deleteEvent(eventId) {
+    const client = requireClient();
+    const { error } = await client.from('crm_events').delete().eq('id', eventId);
+    if (error) throw new Error(error.message || 'Não foi possível excluir o registro.');
+    broadcastRemoteChange({ type: 'event_deleted', eventId });
+    return true;
+  },
+
   async addCustomStage(group, stageName) {
     const clean = (stageName || '').trim();
     if (!clean) throw new Error('Informe o nome da nova etapa.');
