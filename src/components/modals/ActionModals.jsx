@@ -13,6 +13,7 @@ import { addLocalDays, getLocalDateString, getNextMonday } from '../../domain/da
 import { getContactDisplayName, parseCurrencyInput } from '../../domain/formatters.js';
 import { useCrm } from '../../context/CrmContext.jsx';
 import { Button } from '../ui/Button.jsx';
+import { ComboInput } from '../ui/ComboInput.jsx';
 import { ModalDialog } from '../ui/Dialog.jsx';
 
 export function CompleteActionModal({ contact, open, onOpenChange, onSuccess }) {
@@ -425,20 +426,15 @@ export function CloseSaleModal({ contact, open, onOpenChange, onSuccess }) {
             >
               Serviço contratado
             </label>
-            <input
+            <ComboInput
               id="sale-service"
-              type="text"
-              list="sale-service-list"
               value={contractedService}
-              onChange={(e) => setContractedService(e.target.value)}
+              onChange={setContractedService}
+              options={SUGGESTED_SOLUTIONS}
               placeholder="Ex.: Site institucional"
-              className="mt-1.5 h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] text-brand-black focus:border-brand-black focus:outline-none"
+              className="mt-1.5"
+              inputClassName="h-10"
             />
-            <datalist id="sale-service-list">
-              {SUGGESTED_SOLUTIONS.map((s) => (
-                <option key={s} value={s} />
-              ))}
-            </datalist>
           </div>
 
           <div>
@@ -694,20 +690,15 @@ export function CloseContactModal({ contact, open, onOpenChange, onSuccess, onRe
           >
             Motivo
           </label>
-          <input
+          <ComboInput
             id="closure-reason"
-            type="text"
-            list="closure-reason-suggestions"
             value={closureReason}
-            onChange={(e) => setClosureReason(e.target.value)}
+            onChange={setClosureReason}
+            options={reasonSuggestions}
             placeholder="Selecione ou escreva o motivo"
-            className="mt-1.5 h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] text-brand-black focus:border-brand-black focus:outline-none"
+            className="mt-1.5"
+            inputClassName="h-10"
           />
-          <datalist id="closure-reason-suggestions">
-            {reasonSuggestions.map((r) => (
-              <option key={r} value={r} />
-            ))}
-          </datalist>
         </div>
 
         <div>

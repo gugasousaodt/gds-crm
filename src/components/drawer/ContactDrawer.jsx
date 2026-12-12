@@ -53,6 +53,7 @@ import {
   RescheduleModal,
 } from '../modals/ActionModals.jsx';
 import { Button } from '../ui/Button.jsx';
+import { ComboInput } from '../ui/ComboInput.jsx';
 
 function buildEditableDraft(contact) {
   return {
@@ -1064,19 +1065,15 @@ export function ContactDrawer() {
                   >
                     Nicho
                   </label>
-                  <input
+                  <ComboInput
                     id="edit-niche"
-                    type="text"
-                    list="drawer-niche-list"
                     value={draft.niche}
-                    onChange={(e) => updateDraftField('niche', e.target.value)}
-                    className="mt-1 h-9 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] text-brand-black focus:border-brand-black focus:outline-none"
+                    onChange={(val) => updateDraftField('niche', val)}
+                    options={nicheSuggestions}
+                    placeholder="Selecione ou digite o nicho"
+                    className="mt-1"
+                    inputClassName="h-9"
                   />
-                  <datalist id="drawer-niche-list">
-                    {nicheSuggestions.map((n) => (
-                      <option key={n} value={n} />
-                    ))}
-                  </datalist>
                 </div>
               </div>
 
@@ -1173,20 +1170,15 @@ export function ContactDrawer() {
                 >
                   Solução de interesse
                 </label>
-                <input
+                <ComboInput
                   id="edit-solution"
-                  type="text"
-                  list="drawer-solution-list"
                   value={draft.solutionInterest}
-                  onChange={(e) => updateDraftField('solutionInterest', e.target.value)}
+                  onChange={(val) => updateDraftField('solutionInterest', val)}
+                  options={SUGGESTED_SOLUTIONS}
                   placeholder="Ex.: Site institucional, Landing page"
-                  className="mt-1 h-9 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] text-brand-black focus:border-brand-black focus:outline-none"
+                  className="mt-1"
+                  inputClassName="h-9"
                 />
-                <datalist id="drawer-solution-list">
-                  {SUGGESTED_SOLUTIONS.map((s) => (
-                    <option key={s} value={s} />
-                  ))}
-                </datalist>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1197,20 +1189,15 @@ export function ContactDrawer() {
                   >
                     Origem do lead
                   </label>
-                  <input
+                  <ComboInput
                     id="edit-origin"
-                    type="text"
-                    list="drawer-origin-list"
                     value={draft.leadOrigin}
-                    onChange={(e) => updateDraftField('leadOrigin', e.target.value)}
+                    onChange={(val) => updateDraftField('leadOrigin', val)}
+                    options={SUGGESTED_ORIGINS}
                     placeholder="Ex.: Indicação, Google Maps"
-                    className="mt-1 h-9 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] text-brand-black focus:border-brand-black focus:outline-none"
+                    className="mt-1"
+                    inputClassName="h-9"
                   />
-                  <datalist id="drawer-origin-list">
-                    {SUGGESTED_ORIGINS.map((o) => (
-                      <option key={o} value={o} />
-                    ))}
-                  </datalist>
                 </div>
 
                 <div>
@@ -1220,20 +1207,15 @@ export function ContactDrawer() {
                   >
                     Canal da abordagem
                   </label>
-                  <input
+                  <ComboInput
                     id="edit-channel"
-                    type="text"
-                    list="drawer-channel-list"
                     value={draft.approachChannel}
-                    onChange={(e) => updateDraftField('approachChannel', e.target.value)}
+                    onChange={(val) => updateDraftField('approachChannel', val)}
+                    options={SUGGESTED_CHANNELS}
                     placeholder="Ex.: WhatsApp, Instagram"
-                    className="mt-1 h-9 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] text-brand-black focus:border-brand-black focus:outline-none"
+                    className="mt-1"
+                    inputClassName="h-9"
                   />
-                  <datalist id="drawer-channel-list">
-                    {SUGGESTED_CHANNELS.map((ch) => (
-                      <option key={ch} value={ch} />
-                    ))}
-                  </datalist>
                 </div>
               </div>
 

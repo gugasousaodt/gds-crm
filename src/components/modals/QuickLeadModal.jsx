@@ -4,6 +4,7 @@ import { SUGGESTED_NICHES } from '../../domain/constants.js';
 import { getLocalDateString } from '../../domain/dates.js';
 import { useCrm } from '../../context/CrmContext.jsx';
 import { Button } from '../ui/Button.jsx';
+import { ComboInput } from '../ui/ComboInput.jsx';
 import { ModalDialog } from '../ui/Dialog.jsx';
 
 const INITIAL_FORM = {
@@ -152,20 +153,15 @@ export function QuickLeadModal() {
             >
               Nicho
             </label>
-            <input
+            <ComboInput
               id="quick-niche"
-              type="text"
-              list="quick-niche-options"
               value={form.niche}
-              onChange={handleChange('niche')}
+              onChange={(val) => setForm((prev) => ({ ...prev, niche: val }))}
+              options={nicheOptions}
               placeholder="Ex.: Odontologia"
-              className="mt-1.5 h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] text-brand-black placeholder:text-brand-muted/70 focus:border-brand-black focus:outline-none"
+              className="mt-1.5"
+              inputClassName="h-10"
             />
-            <datalist id="quick-niche-options">
-              {nicheOptions.map((item) => (
-                <option key={item} value={item} />
-              ))}
-            </datalist>
           </div>
         </div>
 
