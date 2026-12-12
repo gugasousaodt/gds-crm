@@ -345,6 +345,33 @@ describe('GDS CRM: Domínio, Persistência IndexedDB, Indicadores e Backup', () 
     expect(state.contacts[0].version).toBe(2);
   });
 
+  it('Exclui contato permanentemente removendo ficha e histórico sem impactar indicadores', async () => {
+    const db = freshDbName('delete_permanent');
+    const created = await crmRepository.createLead(
+      {
+        businessName: 'Lead Fictício Teste',
+        nextAction: 'Testar exclusão',
+        nextActionDue: getLocalDateString(),
+      },
+      db
+    );
+    const approached = await crmRepository.changeStage(
+      created.contact.id,
+      'Abordado',
+      created.contact.version,
+      db
+    );
+    expect(approached.events).toHaveLength(1);
+
+    await crmRepository.deleteContact(created.contact.id, db);
+
+    const state = await crmRepository.loadAll(db);
+    expect(state.contacts).toHaveLength(0);
+    expect(state.events).toHaveLength(0);
+    const indicators = computeIndicators(state.contacts, state.events, { periodKey: 'all' });
+    expect(indicators.totals.approached).toBe(0);
+  });
+
   it('Valida URLs de WhatsApp e Instagram apenas quando destino é válido', () => {
     expect(getWhatsAppUrl('(11) 98888-7777')).toBe('https://wa.me/5511988887777');
     expect(getWhatsAppUrl('12345')).toBeNull();

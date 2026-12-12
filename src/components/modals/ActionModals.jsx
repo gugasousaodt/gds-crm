@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, Trash2 } from 'lucide-react';
 import {
   CLOSURE_TYPES,
   CLOSURE_TYPE_LABELS,
@@ -593,7 +593,7 @@ export function CloseSaleModal({ contact, open, onOpenChange, onSuccess }) {
   );
 }
 
-export function CloseContactModal({ contact, open, onOpenChange, onSuccess }) {
+export function CloseContactModal({ contact, open, onOpenChange, onSuccess, onRequestDelete }) {
   const { closeContactAction } = useCrm();
   const defaultType =
     contact?.group === WALLETS.CLIENTS ? CLOSURE_TYPES.COMPLETED_ENDED : CLOSURE_TYPES.LOST;
@@ -739,15 +739,107 @@ export function CloseContactModal({ contact, open, onOpenChange, onSuccess }) {
           </span>
         </label>
 
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-brand-stone pt-4">
+          {onRequestDelete ? (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenChange(false);
+                onRequestDelete();
+              }}
+              disabled={submitting}
+              className="inline-flex items-center gap-1.5 text-[12px] font-medium text-status-error hover:underline cursor-pointer disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span>Cadastro de teste? Excluir sem histórico</span>
+            </button>
+          ) : (
+            <span />
+          )}
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={submitting}>
+              Cancelar
+            </Button>
+            <Button type="submit" variant="primary" disabled={submitting}>
+              {submitting ? 'Encerrando...' : 'Confirmar encerramento'}
+            </Button>
+          </div>
+        </div>
+      </form>
+    </ModalDialog>
+  );
+}
+
+export function DeleteContactModal({ contact, open, onOpenChange, onDeleted }) {
+  const { deleteContact } = useCrm();
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setError('');
+    }
+  }, [open, contact?.id]);
+
+  if (!contact) return null;
+
+  const displayName = getContactDisplayName(contact);
+
+  const handleConfirmDelete = async () => {
+    if (submitting) return;
+    setError('');
+    setSubmitting(true);
+    try {
+      await deleteContact(contact.id);
+      onOpenChange(false);
+      onDeleted?.();
+    } catch (err) {
+      setError(err?.message || 'Não foi possível excluir o contato.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <ModalDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Excluir contato permanentemente"
+      description={displayName}
+      maxWidthClass="max-w-[460px]"
+    >
+      <div className="space-y-4">
+        {error ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-[6px] border border-[#E6B8B4] bg-[#FCECEB] px-3 py-2.5 text-[13px] text-status-error"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        ) : null}
+
+        <div className="rounded-[6px] border border-[#E6B8B4] bg-[#FCECEB]/70 p-3.5 text-[13px] text-brand-black space-y-1.5">
+          <p className="font-semibold text-status-error">
+            Esta ação apaga o contato sem deixar nenhum registro.
+          </p>
+          <p className="text-brand-graphite">
+            A ficha de <strong>{displayName}</strong> e todo o histórico vinculado serão removidos
+            permanentemente da agenda, de Encerrados e dos Indicadores. Use esta opção para leads
+            fictícios, testes ou cadastros duplicados.
+          </p>
+        </div>
+
         <div className="flex justify-end gap-2 border-t border-brand-stone pt-4">
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={submitting}>
             Cancelar
           </Button>
-          <Button type="submit" variant="primary" disabled={submitting}>
-            {submitting ? 'Encerrando...' : 'Confirmar encerramento'}
+          <Button variant="danger" onClick={handleConfirmDelete} disabled={submitting}>
+            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span>{submitting ? 'Excluindo...' : 'Excluir permanentemente'}</span>
           </Button>
         </div>
-      </form>
+      </div>
     </ModalDialog>
   );
 }

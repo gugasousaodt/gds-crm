@@ -341,6 +341,39 @@ export async function atomicMutateContact(
   });
 }
 
+export async function atomicDeleteContact(contactId, dbName = DB_NAME) {
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['contacts', 'events'], 'readwrite');
+    const contactsStore = tx.objectStore('contacts');
+    const eventsStore = tx.objectStore('events');
+    const index = eventsStore.index('by_contactId');
+
+    contactsStore.delete(contactId);
+
+    const keysReq = index.getAllKeys(contactId);
+    keysReq.onsuccess = () => {
+      const eventKeys = keysReq.result || [];
+      for (const key of eventKeys) {
+        eventsStore.delete(key);
+      }
+    };
+    keysReq.onerror = () => {
+      tx.abort();
+      reject(keysReq.error);
+    };
+
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'contact_deleted', contactId });
+      resolve(true);
+    };
+    tx.onerror = () => reject(tx.error || new Error('Não foi possível excluir o contato.'));
+    tx.onabort = () => {
+      if (tx.error) reject(tx.error);
+    };
+  });
+}
+
 export async function atomicAddCustomStage(group, stageName, dbName = DB_NAME) {
   const clean = (stageName || '').trim();
   if (!clean) throw new Error('Informe o nome da nova etapa.');

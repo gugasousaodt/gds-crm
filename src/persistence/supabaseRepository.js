@@ -374,6 +374,17 @@ export const supabaseRepository = {
     });
   },
 
+  async deleteContact(contactId) {
+    const client = requireClient();
+    // Foreign key em crm_events usa ON DELETE CASCADE, removendo todo o histórico vinculado
+    const { error } = await client.from('crm_contacts').delete().eq('id', contactId);
+    if (error) {
+      throw new Error(error.message || 'Não foi possível excluir o contato.');
+    }
+    broadcastRemoteChange({ type: 'contact_deleted', contactId });
+    return true;
+  },
+
   async addCustomStage(group, stageName) {
     const clean = (stageName || '').trim();
     if (!clean) throw new Error('Informe o nome da nova etapa.');

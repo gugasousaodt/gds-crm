@@ -17,6 +17,7 @@ import {
   MessageCircle,
   Pencil,
   RotateCcw,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -48,6 +49,7 @@ import {
   CloseContactModal,
   CloseSaleModal,
   CompleteActionModal,
+  DeleteContactModal,
   RescheduleModal,
 } from '../modals/ActionModals.jsx';
 import { Button } from '../ui/Button.jsx';
@@ -174,6 +176,7 @@ export function ContactDrawer() {
   const [rescheduleModalOpen, setRescheduleModalOpen] = useState(false);
   const [saleModalOpen, setSaleModalOpen] = useState(false);
   const [closeModalOpen, setCloseModalOpen] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
 
   const drawerRef = useRef(null);
   const activeContactIdRef = useRef(null);
@@ -232,7 +235,15 @@ export function ContactDrawer() {
     if (!selectedContact) return;
     const handleKeyDown = (event) => {
       if (event.key !== 'Escape') return;
-      if (completeModalOpen || rescheduleModalOpen || saleModalOpen || closeModalOpen) return;
+      if (
+        completeModalOpen ||
+        rescheduleModalOpen ||
+        saleModalOpen ||
+        closeModalOpen ||
+        deleteModalOpen
+      ) {
+        return;
+      }
       if (document.querySelector('[role="dialog"]')) return;
       event.preventDefault();
       closeContact();
@@ -245,6 +256,7 @@ export function ContactDrawer() {
     rescheduleModalOpen,
     saleModalOpen,
     closeModalOpen,
+    deleteModalOpen,
     closeContact,
   ]);
 
@@ -1486,6 +1498,23 @@ export function ContactDrawer() {
                   Não receber novos contatos comerciais (bloqueia lembretes na agenda)
                 </span>
               </label>
+
+              <div className="border-t border-brand-stone pt-3">
+                <p className="text-[12px] text-brand-muted">
+                  Lead fictício, teste ou cadastro duplicado? Remova definitivamente sem deixar
+                  registro no histórico ou nos indicadores.
+                </p>
+                <div className="mt-2">
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => setDeleteModalOpen(true)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>Excluir permanentemente</span>
+                  </Button>
+                </div>
+              </div>
             </CollapsibleSection>
           </form>
         </div>
@@ -1527,6 +1556,12 @@ export function ContactDrawer() {
         contact={selectedContact}
         open={closeModalOpen}
         onOpenChange={setCloseModalOpen}
+        onRequestDelete={() => setDeleteModalOpen(true)}
+      />
+      <DeleteContactModal
+        contact={selectedContact}
+        open={deleteModalOpen}
+        onOpenChange={setDeleteModalOpen}
       />
     </>
   );

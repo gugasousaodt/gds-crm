@@ -241,6 +241,18 @@ export function CrmProvider({
     [repo, applyMutationResult, showToast]
   );
 
+  const deleteContact = useCallback(
+    async (contactId) => {
+      await repo.deleteContact(contactId);
+      setContacts((prev) => prev.filter((c) => c.id !== contactId));
+      setEvents((prev) => prev.filter((ev) => ev.contactId !== contactId));
+      setSelectedContactId((prev) => (prev === contactId ? null : prev));
+      showToast('Contato excluído permanentemente sem deixar histórico.', 'success');
+      return true;
+    },
+    [repo, showToast]
+  );
+
   const addCustomStage = useCallback(
     async (group, stageName) => {
       const nextStages = await repo.addCustomStage(group, stageName);
@@ -343,6 +355,7 @@ export function CrmProvider({
       registerSale,
       closeContactAction,
       reactivateContact,
+      deleteContact,
       addCustomStage,
       exportBackupJson,
       restoreBackupData,
@@ -384,6 +397,7 @@ export function CrmProvider({
       registerSale,
       closeContactAction,
       reactivateContact,
+      deleteContact,
       addCustomStage,
       exportBackupJson,
       restoreBackupData,
