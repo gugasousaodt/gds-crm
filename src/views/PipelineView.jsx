@@ -37,6 +37,7 @@ const VIEW_CONFIG = {
 export function PipelineView({ viewKey }) {
   const {
     contacts,
+    events,
     customStages,
     selectedContactId,
     openContact,
@@ -90,9 +91,12 @@ export function PipelineView({ viewKey }) {
         niche: filters.niche,
         channel: filters.channel,
         closureType: filters.closureType,
-        scheduleFilter: filters.scheduleFilter,
+        dateFilter: filters.dateFilter,
+        customDate: filters.customDate,
+        events,
+        todayYmd,
       }),
-    [contacts, config.wallet, filters]
+    [contacts, events, config.wallet, filters, todayYmd]
   );
 
   const hasActiveFilters = Boolean(
@@ -101,7 +105,7 @@ export function PipelineView({ viewKey }) {
       filters.niche ||
       filters.channel ||
       filters.closureType ||
-      filters.scheduleFilter
+      filters.dateFilter
   );
 
   const handleQuickStageChange = async (contact, newStage) => {
@@ -254,23 +258,59 @@ export function PipelineView({ viewKey }) {
             </div>
           ) : null}
 
-          {!isClosed ? (
+          <div className="flex items-center gap-2">
             <div>
-              <label htmlFor={`filter-schedule-${viewKey}`} className="sr-only">
-                Filtrar por agendamento
+              <label htmlFor={`filter-date-${viewKey}`} className="sr-only">
+                Filtrar por data de atividade ou prazo de retorno
               </label>
               <select
-                id={`filter-schedule-${viewKey}`}
-                value={filters.scheduleFilter || ''}
-                onChange={(e) => updateViewFilter(viewKey, { scheduleFilter: e.target.value })}
+                id={`filter-date-${viewKey}`}
+                value={filters.dateFilter || ''}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  updateViewFilter(viewKey, {
+                    dateFilter: next,
+                    customDate:
+                      next === 'activity_custom' ? filters.customDate || todayYmd : '',
+                  });
+                }}
                 className="h-10 rounded-[6px] border border-brand-stone bg-brand-white px-2.5 text-[13px] text-brand-black focus:border-brand-black focus:outline-none"
               >
-                <option value="">Todos os prazos</option>
-                <option value="no_date">Sem data definida</option>
-                <option value="action_no_date">Ação escrita sem prazo</option>
+                <option value="">Qualquer data</option>
+                <optgroup label="Quando aconteceu">
+                  <option value="activity_today">Atividade hoje</option>
+                  <option value="activity_yesterday">Atividade ontem</option>
+                  <option value="activity_7d">Últimos 7 dias</option>
+                  <option value="activity_30d">Últimos 30 dias</option>
+                  <option value="activity_custom">Escolher data...</option>
+                </optgroup>
+                {!isClosed ? (
+                  <optgroup label="Prazo de retorno">
+                    <option value="due_overdue">Atrasados</option>
+                    <option value="due_today">Retorno hoje</option>
+                    <option value="due_tomorrow">Retorno amanhã</option>
+                    <option value="due_7d">Próximos 7 dias</option>
+                    <option value="due_none">Sem data definida</option>
+                  </optgroup>
+                ) : null}
               </select>
             </div>
-          ) : null}
+
+            {filters.dateFilter === 'activity_custom' ? (
+              <div>
+                <label htmlFor={`filter-custom-date-${viewKey}`} className="sr-only">
+                  Selecionar data específica
+                </label>
+                <input
+                  id={`filter-custom-date-${viewKey}`}
+                  type="date"
+                  value={filters.customDate || todayYmd}
+                  onChange={(e) => updateViewFilter(viewKey, { customDate: e.target.value })}
+                  className="h-10 rounded-[6px] border border-brand-stone bg-brand-white px-2.5 tabular-nums text-[13px] text-brand-black focus:border-brand-black focus:outline-none"
+                />
+              </div>
+            ) : null}
+          </div>
 
           {hasActiveFilters ? (
             <Button size="sm" variant="ghost" onClick={() => resetViewFilters(viewKey)}>

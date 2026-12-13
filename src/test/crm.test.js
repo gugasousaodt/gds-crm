@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { CLOSURE_TYPES, EVENT_TYPES, WALLETS } from '../domain/constants.js';
-import { getAvailableStagesForGroup, getTodayQueues } from '../domain/contacts.js';
+import {
+  filterWalletContacts,
+  getAvailableStagesForGroup,
+  getTodayQueues,
+} from '../domain/contacts.js';
 import { describeDueDate, getLocalDateString } from '../domain/dates.js';
 import { getInstagramUrl, getWhatsAppUrl } from '../domain/formatters.js';
 import { computeIndicators } from '../domain/indicators.js';
@@ -516,6 +520,155 @@ describe('GDS CRM: Domínio, Persistência IndexedDB, Indicadores e Backup', () 
     expect(promoted.group).toBe(WALLETS.PROSPECTION);
     expect(promoted.stage).toBe('A abordar');
     expect(promoted.leadOrigin).toBe('Google Maps');
+  });
+
+  it('Filtra carteiras por data de atividade (hoje, período, data específica) e prazo de retorno', () => {
+    const todayYmd = '2026-12-13';
+    const contacts = [
+      {
+        id: 'c1',
+        businessName: 'Clínica Hoje',
+        group: WALLETS.PROSPECTION,
+        stage: 'Abordado',
+        nextAction: 'Follow Up 1',
+        nextActionDue: '2026-12-14',
+        createdAt: '2026-12-10T10:00:00.000Z',
+        updatedAt: '2026-12-13T14:00:00.000Z',
+      },
+      {
+        id: 'c2',
+        businessName: 'Clínica Ontem',
+        group: WALLETS.PROSPECTION,
+        stage: 'Abordado',
+        nextAction: 'Follow Up 1',
+        nextActionDue: '2026-12-12',
+        createdAt: '2026-12-10T10:00:00.000Z',
+        updatedAt: '2026-12-12T15:00:00.000Z',
+      },
+      {
+        id: 'c3',
+        businessName: 'Clínica Antiga',
+        group: WALLETS.PROSPECTION,
+        stage: 'Abordado',
+        nextAction: 'Follow Up 2',
+        nextActionDue: '',
+        createdAt: '2026-11-01T10:00:00.000Z',
+        updatedAt: '2026-11-02T10:00:00.000Z',
+      },
+      {
+        id: 'c4',
+        businessName: 'Perdido Semana',
+        group: WALLETS.CLOSED,
+        stage: 'Negociação perdida',
+        closureType: CLOSURE_TYPES.LOST,
+        nextAction: '',
+        nextActionDue: '',
+        createdAt: '2026-12-01T10:00:00.000Z',
+        updatedAt: '2026-12-11T15:00:00.000Z',
+      },
+    ];
+
+    const events = [
+      {
+        id: 'e1',
+        contactId: 'c1',
+        type: EVENT_TYPES.FIRST_APPROACH,
+        occurredAt: new Date(2026, 11, 13, 11, 0, 0).toISOString(),
+        dateProven: true,
+        meta: { toStage: 'Abordado' },
+      },
+      {
+        id: 'e2',
+        contactId: 'c2',
+        type: EVENT_TYPES.FIRST_APPROACH,
+        occurredAt: new Date(2026, 11, 12, 15, 0, 0).toISOString(),
+        dateProven: true,
+        meta: { toStage: 'Abordado' },
+      },
+      {
+        id: 'e3',
+        contactId: 'c3',
+        type: EVENT_TYPES.FIRST_APPROACH,
+        occurredAt: new Date(2026, 10, 2, 10, 0, 0).toISOString(),
+        dateProven: true,
+        meta: { toStage: 'Abordado' },
+      },
+      {
+        id: 'e4',
+        contactId: 'c4',
+        type: EVENT_TYPES.CLOSED_LOST,
+        occurredAt: new Date(2026, 11, 11, 15, 0, 0).toISOString(),
+        dateProven: true,
+        meta: {},
+      },
+    ];
+
+    // Abordado + Atividade hoje -> apenas c1
+    const approachedToday = filterWalletContacts(contacts, {
+      group: WALLETS.PROSPECTION,
+      stage: 'Abordado',
+      dateFilter: 'activity_today',
+      events,
+      todayYmd,
+    });
+    expect(approachedToday.map((c) => c.id)).toEqual(['c1']);
+
+    // Abordado + Data específica (ontem) -> apenas c2
+    const approachedCustom = filterWalletContacts(contacts, {
+      group: WALLETS.PROSPECTION,
+      stage: 'Abordado',
+      dateFilter: 'activity_custom',
+      customDate: '2026-12-12',
+      events,
+      todayYmd,
+    });
+    expect(approachedCustom.map((c) => c.id)).toEqual(['c2']);
+
+    // Últimos 7 dias -> c1 (mais recente) e c2
+    const approached7d = filterWalletContacts(contacts, {
+      group: WALLETS.PROSPECTION,
+      stage: 'Abordado',
+      dateFilter: 'activity_7d',
+      events,
+      todayYmd,
+    });
+    expect(approached7d.map((c) => c.id)).toEqual(['c1', 'c2']);
+
+    // Prazos de retorno
+    expect(
+      filterWalletContacts(contacts, {
+        group: WALLETS.PROSPECTION,
+        dateFilter: 'due_overdue',
+        todayYmd,
+      }).map((c) => c.id)
+    ).toEqual(['c2']);
+
+    expect(
+      filterWalletContacts(contacts, {
+        group: WALLETS.PROSPECTION,
+        dateFilter: 'due_tomorrow',
+        todayYmd,
+      }).map((c) => c.id)
+    ).toEqual(['c1']);
+
+    expect(
+      filterWalletContacts(contacts, {
+        group: WALLETS.PROSPECTION,
+        dateFilter: 'due_none',
+        todayYmd,
+      }).map((c) => c.id)
+    ).toEqual(['c3']);
+
+    // Encerrados nos últimos 7 dias -> c4
+    expect(
+      filterWalletContacts(contacts, {
+        group: WALLETS.CLOSED,
+        closureType: CLOSURE_TYPES.LOST,
+        dateFilter: 'activity_7d',
+        events,
+        todayYmd,
+      }).map((c) => c.id)
+    ).toEqual(['c4']);
   });
 
   it('Valida URLs de WhatsApp e Instagram apenas quando destino é válido', () => {

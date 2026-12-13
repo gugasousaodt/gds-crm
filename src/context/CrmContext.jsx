@@ -9,9 +9,17 @@ const CrmContext = createContext(null);
 
 const INITIAL_FILTERS = {
   triagem: { search: '', niche: '', origin: '' },
-  prospeccao: { search: '', stage: '', niche: '', channel: '', scheduleFilter: '' },
-  clientes: { search: '', stage: '', niche: '', channel: '', scheduleFilter: '' },
-  encerrados: { search: '', stage: '', niche: '', channel: '', closureType: '' },
+  prospeccao: { search: '', stage: '', niche: '', channel: '', dateFilter: '', customDate: '' },
+  clientes: { search: '', stage: '', niche: '', channel: '', dateFilter: '', customDate: '' },
+  encerrados: {
+    search: '',
+    stage: '',
+    niche: '',
+    channel: '',
+    closureType: '',
+    dateFilter: '',
+    customDate: '',
+  },
   indicadores: {
     periodKey: '30d',
     customStart: '',

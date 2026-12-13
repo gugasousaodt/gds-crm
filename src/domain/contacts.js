@@ -6,7 +6,12 @@ import {
   STAGE_TO_MILESTONE_EVENT,
   WALLETS,
 } from './constants.js';
-import { getLocalDateString, isValidLocalDate } from './dates.js';
+import {
+  addLocalDays,
+  getEventLocalDate,
+  getLocalDateString,
+  isValidLocalDate,
+} from './dates.js';
 import { getContactDisplayName } from './formatters.js';
 
 export function generateId(prefix = '') {
@@ -577,11 +582,121 @@ export function getAvailableStagesForGroup(group, customStages = {}, contacts = 
   return ordered;
 }
 
+function getActivityRange(dateFilter, customDate, todayYmd) {
+  if (dateFilter === 'activity_today') {
+    return { start: todayYmd, end: todayYmd };
+  }
+  if (dateFilter === 'activity_yesterday') {
+    const yesterday = addLocalDays(todayYmd, -1);
+    return { start: yesterday, end: yesterday };
+  }
+  if (dateFilter === 'activity_7d') {
+    return { start: addLocalDays(todayYmd, -6), end: todayYmd };
+  }
+  if (dateFilter === 'activity_30d') {
+    return { start: addLocalDays(todayYmd, -29), end: todayYmd };
+  }
+  if (dateFilter === 'activity_custom' && isValidLocalDate(customDate)) {
+    return { start: customDate, end: customDate };
+  }
+  return null;
+}
+
+function isLocalDateInRange(ymd, range) {
+  if (!ymd || !range) return false;
+  return ymd >= range.start && ymd <= range.end;
+}
+
+function eventMatchesStage(event, stage) {
+  if (!event || !stage) return false;
+  if (event.meta?.toStage === stage) return true;
+  const milestoneType = STAGE_TO_MILESTONE_EVENT[stage];
+  if (milestoneType && event.type === milestoneType) return true;
+  return false;
+}
+
+function getMatchingActivityTimestamp(contact, contactEvents, { group, stage, closureType, range }) {
+  const provenEvents = contactEvents.filter((ev) => ev.dateProven !== false && ev.occurredAt);
+  let latestIso = '';
+
+  const consider = (iso) => {
+    const localDay = getEventLocalDate(iso);
+    if (isLocalDateInRange(localDay, range) && iso > latestIso) {
+      latestIso = iso;
+    }
+  };
+
+  if (stage) {
+    const stageEvents = provenEvents.filter((ev) => eventMatchesStage(ev, stage));
+    for (const ev of stageEvents) {
+      consider(ev.occurredAt);
+    }
+    if (!latestIso && stageEvents.length === 0 && contact.createdAt) {
+      consider(contact.createdAt);
+    }
+    return latestIso;
+  }
+
+  if (group === WALLETS.CLOSED && closureType) {
+    const targetEventType =
+      closureType === CLOSURE_TYPES.LOST ? EVENT_TYPES.CLOSED_LOST : EVENT_TYPES.CLOSED_ENDED;
+    const closureEvents = provenEvents.filter((ev) => ev.type === targetEventType);
+    for (const ev of closureEvents) {
+      consider(ev.occurredAt);
+    }
+    if (!latestIso && closureEvents.length === 0 && contact.updatedAt) {
+      consider(contact.updatedAt);
+    }
+    return latestIso;
+  }
+
+  for (const ev of provenEvents) {
+    consider(ev.occurredAt);
+  }
+  if (contact.createdAt) {
+    consider(contact.createdAt);
+  }
+  if (!latestIso && group === WALLETS.CLOSED && contact.updatedAt) {
+    consider(contact.updatedAt);
+  }
+
+  return latestIso;
+}
+
 export function filterWalletContacts(
   contacts,
-  { group, search = '', stage = '', niche = '', channel = '', closureType = '', scheduleFilter = '' }
+  {
+    group,
+    search = '',
+    stage = '',
+    niche = '',
+    channel = '',
+    closureType = '',
+    scheduleFilter = '',
+    dateFilter = '',
+    customDate = '',
+    events = [],
+    todayYmd = getLocalDateString(),
+  }
 ) {
   const q = search.trim().toLowerCase();
+  const effectiveDateFilter = dateFilter || scheduleFilter;
+  const activityRange = getActivityRange(effectiveDateFilter, customDate, todayYmd);
+
+  let eventsByContact = null;
+  if (activityRange) {
+    eventsByContact = new Map();
+    for (const ev of events) {
+      if (!ev?.contactId) continue;
+      const list = eventsByContact.get(ev.contactId);
+      if (list) list.push(ev);
+      else eventsByContact.set(ev.contactId, [ev]);
+    }
+  }
+
+  const matchedActivityAt = new Map();
+  const tomorrowYmd = addLocalDays(todayYmd, 1);
+  const next7EndYmd = addLocalDays(todayYmd, 6);
 
   return contacts
     .filter((c) => {
@@ -590,9 +705,32 @@ export function filterWalletContacts(
       if (niche && (c.niche || '') !== niche) return false;
       if (channel && (c.approachChannel || '') !== channel) return false;
       if (closureType && (c.closureType || '') !== closureType) return false;
-      if (scheduleFilter === 'no_date' && (c.nextActionDue || '').trim()) return false;
-      if (scheduleFilter === 'action_no_date') {
-        if (!(c.nextAction || '').trim() || (c.nextActionDue || '').trim()) return false;
+
+      const due = (c.nextActionDue || '').trim();
+      const hasValidDue = Boolean(due && isValidLocalDate(due));
+
+      if (effectiveDateFilter === 'no_date' || effectiveDateFilter === 'due_none') {
+        if (hasValidDue) return false;
+      } else if (effectiveDateFilter === 'action_no_date') {
+        if (!(c.nextAction || '').trim() || hasValidDue) return false;
+      } else if (effectiveDateFilter === 'due_overdue') {
+        if (!hasValidDue || due >= todayYmd) return false;
+      } else if (effectiveDateFilter === 'due_today') {
+        if (!hasValidDue || due !== todayYmd) return false;
+      } else if (effectiveDateFilter === 'due_tomorrow') {
+        if (!hasValidDue || due !== tomorrowYmd) return false;
+      } else if (effectiveDateFilter === 'due_7d') {
+        if (!hasValidDue || due < todayYmd || due > next7EndYmd) return false;
+      } else if (activityRange) {
+        const contactEvents = eventsByContact.get(c.id) || [];
+        const matchedIso = getMatchingActivityTimestamp(c, contactEvents, {
+          group,
+          stage,
+          closureType,
+          range: activityRange,
+        });
+        if (!matchedIso) return false;
+        matchedActivityAt.set(c.id, matchedIso);
       }
 
       if (q) {
@@ -614,6 +752,13 @@ export function filterWalletContacts(
       return true;
     })
     .sort((a, b) => {
+      if (activityRange) {
+        const actA = matchedActivityAt.get(a.id) || '';
+        const actB = matchedActivityAt.get(b.id) || '';
+        if (actA !== actB) return actB.localeCompare(actA);
+        return getContactDisplayName(a).localeCompare(getContactDisplayName(b), 'pt-BR');
+      }
+
       // Ativos com prazo mais próximo primeiro, depois mais recentemente atualizados
       if (group !== WALLETS.CLOSED) {
         const dueA = a.nextActionDue || '9999-12-31';
