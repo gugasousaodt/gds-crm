@@ -158,6 +158,7 @@ export function ContactDrawer() {
     recordManualEvent,
     updateTimelineEvent,
     deleteTimelineEvent,
+    promoteContactsToProspection,
     reactivateContact,
     isConflictError,
   } = useCrm();
@@ -674,7 +675,24 @@ export function ContactDrawer() {
               ))}
             </select>
 
-            {selectedContact.group === WALLETS.PROSPECTION ? (
+            {selectedContact.group === WALLETS.TRIAGE ? (
+              <>
+                <Button
+                  size="sm"
+                  variant="accent"
+                  onClick={() => promoteContactsToProspection([selectedContact.id])}
+                >
+                  Enviar para Prospecção
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => setDeleteModalOpen(true)}
+                >
+                  Descartar
+                </Button>
+              </>
+            ) : selectedContact.group === WALLETS.PROSPECTION ? (
               <>
                 <Button
                   size="sm"

@@ -1,16 +1,19 @@
 export const WALLETS = {
+  TRIAGE: 'Triagem',
   PROSPECTION: 'Prospecção',
   CLIENTS: 'Clientes',
   CLOSED: 'Encerrados',
 };
 
 export const VALID_WALLETS = [
+  WALLETS.TRIAGE,
   WALLETS.PROSPECTION,
   WALLETS.CLIENTS,
   WALLETS.CLOSED,
 ];
 
 export const DEFAULT_STAGES = {
+  [WALLETS.TRIAGE]: ['Para avaliar'],
   [WALLETS.PROSPECTION]: [
     'A abordar',
     'Abordado',
@@ -148,13 +151,14 @@ export const SUGGESTED_CLOSURE_REASONS = {
 export const NAV_ITEMS = {
   PRIMARY: [
     { id: 'hoje', label: 'Hoje', shortcut: '1' },
-    { id: 'prospeccao', label: 'Prospecção', shortcut: '2' },
-    { id: 'clientes', label: 'Clientes', shortcut: '3' },
-    { id: 'encerrados', label: 'Encerrados', shortcut: '4' },
+    { id: 'triagem', label: 'Triagem', shortcut: '2' },
+    { id: 'prospeccao', label: 'Prospecção', shortcut: '3' },
+    { id: 'clientes', label: 'Clientes', shortcut: '4' },
+    { id: 'encerrados', label: 'Encerrados', shortcut: '5' },
   ],
   SECONDARY: [
-    { id: 'indicadores', label: 'Indicadores', shortcut: '5' },
-    { id: 'backup', label: 'Backup', shortcut: '6' },
+    { id: 'indicadores', label: 'Indicadores', shortcut: '6' },
+    { id: 'backup', label: 'Backup', shortcut: '7' },
   ],
 };
 

@@ -513,7 +513,7 @@ export function getTodayQueues(contacts, todayYmd = getLocalDateString()) {
   const unplanned = [];
 
   for (const contact of contacts) {
-    if (contact.group === WALLETS.CLOSED) continue;
+    if (contact.group === WALLETS.CLOSED || contact.group === WALLETS.TRIAGE) continue;
     if (contact.doNotContact) continue;
 
     const due = (contact.nextActionDue || '').trim();

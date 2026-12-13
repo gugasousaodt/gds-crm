@@ -13,11 +13,14 @@ import {
 } from '../domain/contacts.js';
 import {
   atomicAddCustomStage,
+  atomicBulkCreateContacts,
+  atomicBulkDeleteContacts,
   atomicCreateContact,
   atomicDeleteContact,
   atomicDeleteCustomStage,
   atomicDeleteEvent,
   atomicMutateContact,
+  atomicPromoteContactsToProspection,
   atomicRenameCustomStage,
   atomicRestoreDatabase,
   atomicUpdateEvent,
@@ -217,6 +220,18 @@ export const crmRepository = {
       },
       dbName
     );
+  },
+
+  async bulkCreateContacts(contacts, dbName = DB_NAME) {
+    return atomicBulkCreateContacts(contacts, dbName);
+  },
+
+  async promoteContactsToProspection(contactIds, dbName = DB_NAME) {
+    return atomicPromoteContactsToProspection(contactIds, dbName);
+  },
+
+  async bulkDeleteContacts(contactIds, dbName = DB_NAME) {
+    return atomicBulkDeleteContacts(contactIds, dbName);
   },
 
   async deleteContact(contactId, dbName = DB_NAME) {

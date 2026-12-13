@@ -8,6 +8,7 @@ import { supabaseRepository } from '../persistence/supabaseRepository.js';
 const CrmContext = createContext(null);
 
 const INITIAL_FILTERS = {
+  triagem: { search: '', niche: '', origin: '' },
   prospeccao: { search: '', stage: '', niche: '', channel: '', scheduleFilter: '' },
   clientes: { search: '', stage: '', niche: '', channel: '', scheduleFilter: '' },
   encerrados: { search: '', stage: '', niche: '', channel: '', closureType: '' },
@@ -32,6 +33,7 @@ export function CrmProvider({
   const [contacts, setContacts] = useState([]);
   const [events, setEvents] = useState([]);
   const [customStages, setCustomStages] = useState({
+    [WALLETS.TRIAGE]: [],
     [WALLETS.PROSPECTION]: [],
     [WALLETS.CLIENTS]: [],
     [WALLETS.CLOSED]: [],
@@ -261,6 +263,57 @@ export function CrmProvider({
     [repo, applyMutationResult, showToast]
   );
 
+  const importSpreadsheetContacts = useCallback(
+    async (records, targetWallet = WALLETS.TRIAGE) => {
+      const saved = await repo.bulkCreateContacts(records);
+      if (saved.length > 0) {
+        setContacts((prev) => [...saved, ...prev]);
+      }
+      showToast(
+        `${saved.length} ${saved.length === 1 ? 'lead importado' : 'leads importados'} em ${targetWallet}.`,
+        'success'
+      );
+      return saved;
+    },
+    [repo, showToast]
+  );
+
+  const promoteContactsToProspection = useCallback(
+    async (contactIds) => {
+      const updated = await repo.promoteContactsToProspection(contactIds);
+      if (updated.length > 0) {
+        const map = new Map(updated.map((c) => [c.id, c]));
+        setContacts((prev) => prev.map((c) => map.get(c.id) || c));
+      }
+      showToast(
+        updated.length === 1
+          ? 'Lead enviado para Prospecção (A abordar).'
+          : `${updated.length} leads enviados para Prospecção (A abordar).`,
+        'success'
+      );
+      return updated;
+    },
+    [repo, showToast]
+  );
+
+  const bulkDeleteContacts = useCallback(
+    async (contactIds) => {
+      await repo.bulkDeleteContacts(contactIds);
+      const idSet = new Set(contactIds);
+      setContacts((prev) => prev.filter((c) => !idSet.has(c.id)));
+      setEvents((prev) => prev.filter((ev) => !idSet.has(ev.contactId)));
+      setSelectedContactId((prev) => (prev && idSet.has(prev) ? null : prev));
+      showToast(
+        contactIds.length === 1
+          ? 'Lead descartado da Triagem.'
+          : `${contactIds.length} leads descartados da Triagem.`,
+        'success'
+      );
+      return true;
+    },
+    [repo, showToast]
+  );
+
   const deleteContact = useCallback(
     async (contactId) => {
       await repo.deleteContact(contactId);
@@ -429,6 +482,9 @@ export function CrmProvider({
       closeContactAction,
       reactivateContact,
       deleteContact,
+      importSpreadsheetContacts,
+      promoteContactsToProspection,
+      bulkDeleteContacts,
       addCustomStage,
       renameCustomStage,
       deleteCustomStage,
@@ -475,6 +531,9 @@ export function CrmProvider({
       closeContactAction,
       reactivateContact,
       deleteContact,
+      importSpreadsheetContacts,
+      promoteContactsToProspection,
+      bulkDeleteContacts,
       addCustomStage,
       renameCustomStage,
       deleteCustomStage,

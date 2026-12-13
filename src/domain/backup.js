@@ -20,6 +20,9 @@ export function createBackupPayload(
     contacts,
     events,
     customStages: {
+      [WALLETS.TRIAGE]: Array.isArray(customStages?.[WALLETS.TRIAGE])
+        ? customStages[WALLETS.TRIAGE]
+        : [],
       [WALLETS.PROSPECTION]: Array.isArray(customStages?.[WALLETS.PROSPECTION])
         ? customStages[WALLETS.PROSPECTION]
         : [],
@@ -38,6 +41,7 @@ function normalizeWalletName(rawGroup) {
   const text = String(rawGroup || '').trim();
   if (!text) return WALLETS.PROSPECTION;
   const lower = text.toLowerCase();
+  if (lower === 'triagem' || lower === 'base') return WALLETS.TRIAGE;
   if (lower === 'prospecção' || lower === 'prospeccao') return WALLETS.PROSPECTION;
   if (lower === 'clientes' || lower === 'cliente') return WALLETS.CLIENTS;
   if (lower === 'encerrados' || lower === 'encerrado') return WALLETS.CLOSED;

@@ -4,6 +4,11 @@ import { getAvailableStagesForGroup, getTodayQueues } from '../domain/contacts.j
 import { describeDueDate, getLocalDateString } from '../domain/dates.js';
 import { getInstagramUrl, getWhatsAppUrl } from '../domain/formatters.js';
 import { computeIndicators } from '../domain/indicators.js';
+import {
+  autoDetectColumnMapping,
+  parseCsvText,
+  prepareImportPreview,
+} from '../domain/spreadsheet.js';
 import { ConflictError } from '../persistence/db.js';
 import { crmRepository } from '../persistence/repository.js';
 
@@ -422,6 +427,71 @@ describe('GDS CRM: Domínio, Persistência IndexedDB, Indicadores e Backup', () 
     await crmRepository.deleteEvent(evId, db);
     const state = await crmRepository.loadAll(db);
     expect(state.events).toHaveLength(0);
+  });
+
+  it('Importa planilha CSV com deduplicação, bloqueio de Não contatar, mantém Triagem fora de Hoje e promove para Prospecção', async () => {
+    const db = freshDbName('triage_import');
+
+    // Contato já existente marcado como Não contatar em Encerrados
+    const blocked = await crmRepository.createLead(
+      { businessName: 'Clínica Bloqueada', whatsapp: '(11) 99999-0000' },
+      db
+    );
+    await crmRepository.closeContact(
+      blocked.contact.id,
+      { closureType: CLOSURE_TYPES.LOST, doNotContact: true },
+      blocked.contact.version,
+      db
+    );
+
+    const csv = [
+      'Empresa;WhatsApp;Instagram;E-mail;Nicho',
+      'Clínica Bloqueada;(11) 99999-0000;@bloqueada;;Odontologia',
+      'Studio Harmonia;(11) 98888-1111;@studioharmonia;contato@harmonia.com;Estética',
+      'Studio Harmonia;(11) 98888-1111;@studioharmonia;;Estética',
+      'Advocacia Atlas;(21) 97777-2222;@atlasadv;;Advocacia',
+    ].join('\n');
+
+    const table = parseCsvText(csv);
+    expect(table.headers).toEqual(['Empresa', 'WhatsApp', 'Instagram', 'E-mail', 'Nicho']);
+    const mapping = autoDetectColumnMapping(table.headers);
+    expect(mapping.businessName).toBe(0);
+    expect(mapping.whatsapp).toBe(1);
+    expect(mapping.instagram).toBe(2);
+    expect(mapping.email).toBe(3);
+    expect(mapping.niche).toBe(4);
+
+    let state = await crmRepository.loadAll(db);
+    const preview = prepareImportPreview({
+      rows: table.rows,
+      mapping,
+      existingContacts: state.contacts,
+      defaultOrigin: 'Google Maps',
+      targetWallet: WALLETS.TRIAGE,
+    });
+
+    expect(preview.toImport).toHaveLength(2);
+    expect(preview.duplicates).toHaveLength(2);
+    expect(preview.duplicates[0].reason).toContain('Não contatar');
+    expect(preview.duplicates[1].reason).toContain('Duplicado na própria planilha');
+
+    await crmRepository.bulkCreateContacts(preview.toImport, db);
+    state = await crmRepository.loadAll(db);
+
+    // Leads em Triagem ficam fora de Hoje (inclusive Sem próxima ação)
+    const queues = getTodayQueues(state.contacts, getLocalDateString());
+    expect(queues.overdue).toHaveLength(0);
+    expect(queues.dueToday).toHaveLength(0);
+    expect(queues.unplanned).toHaveLength(0);
+
+    // Promove 1 lead da Triagem para Prospecção
+    const targetId = preview.toImport[0].id;
+    await crmRepository.promoteContactsToProspection([targetId], db);
+    state = await crmRepository.loadAll(db);
+    const promoted = state.contacts.find((c) => c.id === targetId);
+    expect(promoted.group).toBe(WALLETS.PROSPECTION);
+    expect(promoted.stage).toBe('A abordar');
+    expect(promoted.leadOrigin).toBe('Google Maps');
   });
 
   it('Valida URLs de WhatsApp e Instagram apenas quando destino é válido', () => {

@@ -18,6 +18,7 @@ import { supabase } from './supabaseClient.js';
 
 function defaultCustomStages() {
   return {
+    [WALLETS.TRIAGE]: [],
     [WALLETS.PROSPECTION]: [],
     [WALLETS.CLIENTS]: [],
     [WALLETS.CLOSED]: [],
@@ -372,6 +373,87 @@ export const supabaseRepository = {
         return { updatedContact: result.updatedContact, events: [result.event] };
       },
     });
+  },
+
+  async bulkCreateContacts(contacts = []) {
+    if (!Array.isArray(contacts) || contacts.length === 0) return [];
+    const client = requireClient();
+    const rows = contacts.map((c) => ({
+      id: c.id,
+      version: c.version || 1,
+      business_name: c.businessName || '',
+      contact_name: c.contactName || '',
+      niche: c.niche || '',
+      wallet_group: c.group || WALLETS.TRIAGE,
+      stage: c.stage || DEFAULT_STAGES[WALLETS.TRIAGE][0],
+      instagram: c.instagram || '',
+      whatsapp: c.whatsapp || '',
+      email: c.email || '',
+      website: c.website || '',
+      legacy_contact_raw: c.legacyContactRaw || '',
+      next_action: c.nextAction || '',
+      next_action_due: c.nextActionDue || '',
+      solution_interest: c.solutionInterest || '',
+      lead_origin: c.leadOrigin || '',
+      approach_channel: c.approachChannel || '',
+      preview_url: c.previewUrl || '',
+      proposal_url: c.proposalUrl || '',
+      negotiated_value: c.negotiatedValue ?? null,
+      contracted_service: c.contractedService || '',
+      contracted_value: c.contractedValue ?? null,
+      received_value: c.receivedValue ?? null,
+      closed_won_at: c.closedWonAt || null,
+      closure_type: c.closureType || '',
+      closure_reason: c.closureReason || '',
+      closure_note: c.closureNote || '',
+      do_not_contact: Boolean(c.doNotContact),
+      qualification: c.qualification || {},
+      created_at: c.createdAt,
+      updated_at: c.updatedAt,
+    }));
+
+    // Insere em blocos de 100 para planilhas grandes
+    const inserted = [];
+    for (let i = 0; i < rows.length; i += 100) {
+      const chunk = rows.slice(i, i + 100);
+      const { data, error } = await client.from('crm_contacts').insert(chunk).select('*');
+      if (error) throw new Error(error.message || 'Erro ao importar contatos no servidor.');
+      inserted.push(...(data || []).map(rowToContact));
+    }
+
+    broadcastRemoteChange({ type: 'contacts_bulk_created', count: inserted.length });
+    return inserted;
+  },
+
+  async promoteContactsToProspection(contactIds = []) {
+    if (!Array.isArray(contactIds) || contactIds.length === 0) return [];
+    const client = requireClient();
+    const nowIso = new Date().toISOString();
+    const targetStage = DEFAULT_STAGES[WALLETS.PROSPECTION][0];
+
+    const { data, error } = await client
+      .from('crm_contacts')
+      .update({
+        wallet_group: WALLETS.PROSPECTION,
+        stage: targetStage,
+        updated_at: nowIso,
+      })
+      .in('id', contactIds)
+      .select('*');
+
+    if (error) throw new Error(error.message || 'Erro ao mover contatos para Prospecção.');
+    const updated = (data || []).map(rowToContact);
+    broadcastRemoteChange({ type: 'contacts_promoted', count: updated.length });
+    return updated;
+  },
+
+  async bulkDeleteContacts(contactIds = []) {
+    if (!Array.isArray(contactIds) || contactIds.length === 0) return true;
+    const client = requireClient();
+    const { error } = await client.from('crm_contacts').delete().in('id', contactIds);
+    if (error) throw new Error(error.message || 'Erro ao descartar contatos.');
+    broadcastRemoteChange({ type: 'contacts_bulk_deleted', count: contactIds.length });
+    return true;
   },
 
   async deleteContact(contactId) {

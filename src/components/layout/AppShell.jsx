@@ -9,6 +9,7 @@ import {
   Compass,
   DatabaseBackup,
   Download,
+  Inbox,
   LogOut,
   Menu,
   Plus,
@@ -22,6 +23,7 @@ import { NotificationsModal } from '../modals/NotificationsModal.jsx';
 
 const ICONS = {
   hoje: CalendarClock,
+  triagem: Inbox,
   prospeccao: Compass,
   clientes: Briefcase,
   encerrados: Archive,
@@ -31,6 +33,7 @@ const ICONS = {
 
 const VIEW_BREADCRUMBS = {
   hoje: { group: 'Operação', label: 'Hoje' },
+  triagem: { group: 'Operação', label: 'Triagem' },
   prospeccao: { group: 'Operação', label: 'Prospecção' },
   clientes: { group: 'Operação', label: 'Clientes' },
   encerrados: { group: 'Operação', label: 'Encerrados' },
@@ -199,6 +202,7 @@ export function AppShell({ children }) {
     const queues = getTodayQueues(contacts);
     return {
       hoje: queues.overdue.length + queues.dueToday.length,
+      triagem: contacts.filter((c) => c.group === WALLETS.TRIAGE).length,
       prospeccao: contacts.filter((c) => c.group === WALLETS.PROSPECTION).length,
       clientes: contacts.filter((c) => c.group === WALLETS.CLIENTS).length,
       encerrados: contacts.filter((c) => c.group === WALLETS.CLOSED).length,
@@ -224,11 +228,12 @@ export function AppShell({ children }) {
 
       const navMap = {
         1: 'hoje',
-        2: 'prospeccao',
-        3: 'clientes',
-        4: 'encerrados',
-        5: 'indicadores',
-        6: 'backup',
+        2: 'triagem',
+        3: 'prospeccao',
+        4: 'clientes',
+        5: 'encerrados',
+        6: 'indicadores',
+        7: 'backup',
       };
       if (navMap[event.key]) {
         event.preventDefault();
@@ -450,7 +455,7 @@ export function AppShell({ children }) {
             <div className="mt-1.5 flex items-center justify-between">
               <span>Navegar telas</span>
               <kbd className="rounded-[4px] border border-brand-dark-border px-1.5 py-0.5 text-[11px] font-medium text-brand-stone">
-                1 a 6
+                1 a 7
               </kbd>
             </div>
           </div>

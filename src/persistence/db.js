@@ -121,6 +121,7 @@ function reqToPromise(request) {
 
 function defaultCustomStages() {
   return {
+    [WALLETS.TRIAGE]: [],
     [WALLETS.PROSPECTION]: [],
     [WALLETS.CLIENTS]: [],
     [WALLETS.CLOSED]: [],
@@ -338,6 +339,86 @@ export async function atomicMutateContact(
     tx.onerror = () => {
       reject(customError || tx.error || new Error('Erro ao gravar alterações na base local.'));
     };
+  });
+}
+
+export async function atomicBulkCreateContacts(contacts = [], dbName = DB_NAME) {
+  if (!Array.isArray(contacts) || contacts.length === 0) return [];
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['contacts'], 'readwrite');
+    const store = tx.objectStore('contacts');
+    for (const contact of contacts) {
+      store.put(contact);
+    }
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'contacts_bulk_created', count: contacts.length });
+      resolve(contacts);
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao importar contatos na base local.'));
+  });
+}
+
+export async function atomicPromoteContactsToProspection(contactIds = [], dbName = DB_NAME) {
+  if (!Array.isArray(contactIds) || contactIds.length === 0) return [];
+  const db = await openDatabase(dbName);
+  const nowIso = new Date().toISOString();
+  const targetStage = DEFAULT_STAGES[WALLETS.PROSPECTION][0];
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['contacts'], 'readwrite');
+    const store = tx.objectStore('contacts');
+    const updatedContacts = [];
+
+    for (const id of contactIds) {
+      const getReq = store.get(id);
+      getReq.onsuccess = () => {
+        const current = getReq.result;
+        if (!current) return;
+        const updated = {
+          ...current,
+          group: WALLETS.PROSPECTION,
+          stage: targetStage,
+          version: (current.version || 1) + 1,
+          updatedAt: nowIso,
+        };
+        store.put(updated);
+        updatedContacts.push(updated);
+      };
+    }
+
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'contacts_promoted', count: updatedContacts.length });
+      resolve(updatedContacts);
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao mover contatos para Prospecção.'));
+  });
+}
+
+export async function atomicBulkDeleteContacts(contactIds = [], dbName = DB_NAME) {
+  if (!Array.isArray(contactIds) || contactIds.length === 0) return true;
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['contacts', 'events'], 'readwrite');
+    const contactsStore = tx.objectStore('contacts');
+    const eventsStore = tx.objectStore('events');
+    const index = eventsStore.index('by_contactId');
+
+    for (const id of contactIds) {
+      contactsStore.delete(id);
+      const keysReq = index.getAllKeys(id);
+      keysReq.onsuccess = () => {
+        for (const key of keysReq.result || []) {
+          eventsStore.delete(key);
+        }
+      };
+    }
+
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'contacts_bulk_deleted', count: contactIds.length });
+      resolve(true);
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao descartar contatos.'));
   });
 }
 

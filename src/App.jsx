@@ -8,6 +8,7 @@ import { QuickLeadModal } from './components/modals/QuickLeadModal.jsx';
 import { ToastBanner } from './components/ui/Toast.jsx';
 import { Button } from './components/ui/Button.jsx';
 import { TodayView } from './views/TodayView.jsx';
+import { TriageView } from './views/TriageView.jsx';
 import { PipelineView } from './views/PipelineView.jsx';
 import { IndicatorsView } from './views/IndicatorsView.jsx';
 import { BackupView } from './views/BackupView.jsx';
@@ -40,6 +41,8 @@ function CrmContent() {
   }
 
   switch (activeView) {
+    case 'triagem':
+      return <TriageView />;
     case 'prospeccao':
       return <PipelineView viewKey="prospeccao" />;
     case 'clientes':
