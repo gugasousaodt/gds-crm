@@ -168,7 +168,6 @@ const HEADER_HINTS = {
     'pessoa de contato',
     'nome do contato',
     'responsavel',
-    'contato',
     'proprietario',
     'socio',
     'pessoa',

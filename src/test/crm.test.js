@@ -461,6 +461,30 @@ describe('GDS CRM: Domínio, Persistência IndexedDB, Indicadores e Backup', () 
     expect(mapping.email).toBe(3);
     expect(mapping.niche).toBe(4);
 
+    // Valida mapeamento real com cabeçalhos contendo "Nível de Contato" (não deve virar Pessoa de contato)
+    const realHeaders = [
+      'Nome',
+      'Telefone',
+      'Instagram',
+      'Site',
+      'Link / Diretório',
+      'Categoria',
+      'Especialidade',
+      'Endereço',
+      'Cidade',
+      'Estado',
+      'Nível de Contato',
+      'Observações',
+    ];
+    const realMapping = autoDetectColumnMapping(realHeaders);
+    expect(realMapping.businessName).toBe(0);
+    expect(realMapping.whatsapp).toBe(1);
+    expect(realMapping.instagram).toBe(2);
+    expect(realMapping.website).toBe(3);
+    expect(realMapping.niche).toBe(5);
+    expect(realMapping.notes).toBe(11);
+    expect(realMapping.contactName).toBe(-1);
+
     let state = await crmRepository.loadAll(db);
     const preview = prepareImportPreview({
       rows: table.rows,

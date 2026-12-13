@@ -64,7 +64,12 @@ export function ImportSpreadsheetModal({ open, onOpenChange }) {
     try {
       let table;
       if (lowerName.endsWith('.xlsx')) {
-        const matrix = await readXlsxFile(file);
+        const sheets = await readXlsxFile(file);
+        const targetSheet =
+          Array.isArray(sheets) && sheets.length > 0
+            ? sheets.find((s) => Array.isArray(s?.data) && s.data.length > 1) || sheets[0]
+            : null;
+        const matrix = Array.isArray(targetSheet?.data) ? targetSheet.data : [];
         table = normalizeMatrixToTable(matrix);
       } else if (lowerName.endsWith('.csv') || lowerName.endsWith('.txt')) {
         const text = await file.text();
