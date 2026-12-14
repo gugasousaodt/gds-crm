@@ -298,34 +298,70 @@ export function FinanceView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-[6px] border border-brand-stone bg-brand-white">
-            <button
-              type="button"
-              onClick={() => {
-                setMonthKey(getPreviousMonthKey(monthKey));
-                if (panelMode === 'all' || panelMode === 'last_12m') setPanelMode('month');
-              }}
-              aria-label="Mês anterior"
-              className="inline-flex h-9 w-9 items-center justify-center text-brand-graphite hover:bg-brand-ivory cursor-pointer rounded-l-[6px]"
+          {financeSubTab === 'painel' ? (
+            <select
+              aria-label="Período do painel"
+              value={panelMode}
+              onChange={(e) => setPanelMode(e.target.value)}
+              className="h-9 rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[13px] font-semibold text-brand-black focus:border-brand-accent focus:outline-none cursor-pointer"
             >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="inline-flex items-center gap-1.5 px-3 text-[13px] font-semibold text-brand-black min-w-[148px] justify-center">
-              <Calendar className="h-3.5 w-3.5 text-brand-muted" />
-              {formatMonthLabel(monthKey)}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setMonthKey(getNextMonthKey(monthKey));
-                if (panelMode === 'all' || panelMode === 'last_12m') setPanelMode('month');
-              }}
-              aria-label="Próximo mês"
-              className="inline-flex h-9 w-9 items-center justify-center text-brand-graphite hover:bg-brand-ivory cursor-pointer rounded-r-[6px]"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
+              <option value="all">Todo o período</option>
+              <option value="last_12m">Últimos 12 meses</option>
+              <option value="month">Por mês</option>
+              <option value="anual">Resumo Anual</option>
+            </select>
+          ) : null}
+
+          {financeSubTab === 'painel' && panelMode === 'anual' ? (
+            <div className="inline-flex items-center rounded-[6px] border border-brand-stone bg-brand-white">
+              <button
+                type="button"
+                onClick={() => setMonthKey(`${selectedYear - 1}-${monthKey.slice(5, 7)}`)}
+                aria-label="Ano anterior"
+                className="inline-flex h-9 w-9 items-center justify-center text-brand-graphite hover:bg-brand-ivory cursor-pointer rounded-l-[6px]"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="inline-flex items-center gap-1.5 px-3 text-[13px] font-semibold tabular-nums text-brand-black min-w-[84px] justify-center">
+                <Calendar className="h-3.5 w-3.5 text-brand-muted" />
+                {selectedYear}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMonthKey(`${selectedYear + 1}-${monthKey.slice(5, 7)}`)}
+                aria-label="Próximo ano"
+                className="inline-flex h-9 w-9 items-center justify-center text-brand-graphite hover:bg-brand-ivory cursor-pointer rounded-r-[6px]"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (financeSubTab === 'painel' && panelMode === 'month') ||
+            financeSubTab === 'metas' ||
+            (financeSubTab === 'recebimentos' && salesScope === 'month') ||
+            (financeSubTab === 'despesas' && expScope === 'month') ? (
+            <div className="inline-flex items-center rounded-[6px] border border-brand-stone bg-brand-white">
+              <button
+                type="button"
+                onClick={() => setMonthKey(getPreviousMonthKey(monthKey))}
+                aria-label="Mês anterior"
+                className="inline-flex h-9 w-9 items-center justify-center text-brand-graphite hover:bg-brand-ivory cursor-pointer rounded-l-[6px]"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="inline-flex items-center gap-1.5 px-3 text-[13px] font-semibold text-brand-black min-w-[148px] justify-center">
+                <Calendar className="h-3.5 w-3.5 text-brand-muted" />
+                {formatMonthLabel(monthKey)}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMonthKey(getNextMonthKey(monthKey))}
+                aria-label="Próximo mês"
+                className="inline-flex h-9 w-9 items-center justify-center text-brand-graphite hover:bg-brand-ivory cursor-pointer rounded-r-[6px]"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          ) : null}
 
           <Button
             size="sm"
@@ -369,30 +405,6 @@ export function FinanceView() {
       {/* SUB-ABA 1: PAINEL (TODO O PERÍODO, ÚLTIMOS 12 MESES, MÊS E RESUMO ANUAL) */}
       {financeSubTab === 'painel' ? (
         <div className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex flex-wrap rounded-[6px] border border-brand-stone bg-brand-white p-0.5">
-              {[
-                { id: 'all', label: 'Todo o período' },
-                { id: 'last_12m', label: 'Últimos 12 meses' },
-                { id: 'month', label: `Mês (${formatMonthLabel(monthKey)})` },
-                { id: 'anual', label: `Resumo Anual (${selectedYear})` },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setPanelMode(opt.id)}
-                  className={`rounded-[4px] px-3 py-1.5 text-[12px] font-semibold cursor-pointer ${
-                    panelMode === opt.id
-                      ? 'bg-brand-black text-brand-ivory'
-                      : 'text-brand-graphite hover:text-brand-black'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
           {panelMode !== 'anual' ? (
             <>
               {panelMode === 'month' && dashboard.sales.realized === 0 && finance.sales.length > 0 ? (
@@ -856,7 +868,7 @@ export function FinanceView() {
                       <th className="px-4 py-2.5 font-semibold">Vencimento</th>
                       <th className="px-4 py-2.5 font-semibold text-right">Previsto</th>
                       <th className="px-4 py-2.5 font-semibold text-right">Recebido</th>
-                      <th className="px-4 py-2.5 font-semibold text-right">Saldo</th>
+                      <th className="px-4 py-2.5 font-semibold text-right">A receber</th>
                       <th className="px-4 py-2.5 font-semibold">Status</th>
                       <th className="px-4 py-2.5 font-semibold text-right">Ações</th>
                     </tr>
@@ -895,8 +907,14 @@ export function FinanceView() {
                             </div>
                           ) : null}
                         </td>
-                        <td className="px-4 py-2.5 text-right tabular-nums font-medium">
-                          {formatBRL(metrics.balance)}
+                        <td className="px-4 py-2.5 text-right tabular-nums">
+                          {metrics.balance > 0 ? (
+                            <span className="font-medium text-brand-black">
+                              {formatBRL(metrics.balance)}
+                            </span>
+                          ) : (
+                            <span className="text-brand-muted">-</span>
+                          )}
                         </td>
                         <td className="px-4 py-2.5">
                           <StatusPill status={metrics.status} />
