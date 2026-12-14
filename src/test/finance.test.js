@@ -4,6 +4,7 @@ import {
   computeAnnualSummary,
   computeExpenseMetrics,
   computeMonthlyDashboard,
+  computePeriodDashboard,
   computeReceivableMetrics,
   computeSaleMetrics,
   createExpenseRecord,
@@ -263,5 +264,35 @@ describe('Domínio Financeiro e Comercial', () => {
     const overdue = getOverdueReceivablesSummary(receivables, sales, '2026-10-10');
     expect(overdue.count).toBe(1);
     expect(overdue.totalAmount).toBe(250);
+  });
+
+  it('consolida vendas de vários meses em Todo o período e Últimos 12 meses', () => {
+    const pLP = createProductRecord({ id: 'p_lp', code: 'P001', name: 'Landing Page' });
+    const sales = [
+      createSaleRecord({ id: 's_old', productId: pLP.id, productName: pLP.name, saleDate: '2025-01-10', totalValue: 300, status: 'Entregue' }),
+      createSaleRecord({ id: 's_sep', productId: pLP.id, productName: pLP.name, saleDate: '2026-09-04', totalValue: 497, status: 'Entregue' }),
+      createSaleRecord({ id: 's_out', productId: pLP.id, productName: pLP.name, saleDate: '2026-10-10', totalValue: 497, status: 'Entregue' }),
+      createSaleRecord({ id: 's_nov', productId: pLP.id, productName: pLP.name, saleDate: '2026-11-26', totalValue: 497, status: 'Fechada' }),
+    ];
+
+    const allDash = computePeriodDashboard({
+      periodMode: 'all',
+      monthKey: '2026-12',
+      products: [pLP],
+      sales,
+      todayYmd: '2026-12-14',
+    });
+    expect(allDash.sales.realized).toBe(4);
+    expect(allDash.revenue.sold).toBe(1791);
+
+    const last12Dash = computePeriodDashboard({
+      periodMode: 'last_12m',
+      monthKey: '2026-12',
+      products: [pLP],
+      sales,
+      todayYmd: '2026-12-14',
+    });
+    expect(last12Dash.sales.realized).toBe(3);
+    expect(last12Dash.revenue.sold).toBe(1491);
   });
 });

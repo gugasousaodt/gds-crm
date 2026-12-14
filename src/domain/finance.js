@@ -519,6 +519,8 @@ export function computeMonthlyDashboard({
 
   return {
     monthKey,
+    periodMode: 'month',
+    periodLabel: formatMonthLabel(monthKey),
     progress,
     sales: {
       goal: salesGoal,
@@ -552,6 +554,211 @@ export function computeMonthlyDashboard({
       salesPerDayNeeded,
       status: paceStatus,
     },
+    billing: {
+      overdueCount: overdue.count,
+      overdueAmount: overdue.totalAmount,
+      registeredCount: receivablesRegisteredCount,
+    },
+    byProduct: productRows,
+  };
+}
+
+/**
+ * Calcula o Painel para um único mês ('month'), últimos 12 meses ('last_12m') ou todo o período ('all').
+ */
+export function computePeriodDashboard({
+  periodMode = 'all',
+  monthKey,
+  products = [],
+  productPrices = [],
+  goals = [],
+  sales = [],
+  receivables = [],
+  expenses = [],
+  todayYmd = getLocalDateString(),
+}) {
+  if (periodMode === 'month') {
+    return computeMonthlyDashboard({
+      monthKey,
+      products,
+      productPrices,
+      goals,
+      sales,
+      receivables,
+      expenses,
+      todayYmd,
+    });
+  }
+
+  let start = null;
+  let end = null;
+  let startMonthKey = null;
+  let endMonthKey = null;
+  let periodLabel = 'Todo o período';
+
+  if (periodMode === 'last_12m') {
+    endMonthKey = getMonthKey(todayYmd);
+    let cursor = endMonthKey;
+    for (let i = 0; i < 11; i++) {
+      cursor = getPreviousMonthKey(cursor);
+    }
+    startMonthKey = cursor;
+    start = getMonthDateRange(startMonthKey).start;
+    end = getMonthDateRange(endMonthKey).end;
+    periodLabel = 'Últimos 12 meses';
+  }
+
+  const inPeriodDate = (ymd) => {
+    if (!ymd) return false;
+    if (!start || !end) return true;
+    return ymd >= start && ymd <= end;
+  };
+  const inPeriodMonth = (mk) => {
+    if (!mk) return false;
+    if (!startMonthKey || !endMonthKey) return true;
+    return mk >= startMonthKey && mk <= endMonthKey;
+  };
+
+  const salesMap = new Map(sales.map((s) => [s.id, s]));
+
+  // Metas no período
+  let salesGoal = 0;
+  let revenueGoal = 0;
+  const goalByProductId = new Map();
+
+  for (const g of goals) {
+    if (!inPeriodMonth(g.monthKey)) continue;
+    const qty = Number(g.targetQuantity) || 0;
+    const priceRecord = getEffectiveProductPrice(productPrices, g.productId, `${g.monthKey}-01`);
+    const refPrice = priceRecord ? roundMoney(priceRecord.listPrice) : 0;
+    const rev = roundMoney(qty * refPrice);
+    salesGoal += qty;
+    revenueGoal = roundMoney(revenueGoal + rev);
+    goalByProductId.set(g.productId, {
+      quantity: (goalByProductId.get(g.productId)?.quantity || 0) + qty,
+      revenue: roundMoney((goalByProductId.get(g.productId)?.revenue || 0) + rev),
+    });
+  }
+
+  // Vendas reconhecidas no período
+  let salesCount = 0;
+  let salesRowsRecognized = 0;
+  let revenueSold = 0;
+  let directCosts = 0;
+  const realizedByProductId = new Map();
+
+  for (const s of sales) {
+    if (!inPeriodDate(s.saleDate)) continue;
+    const m = computeSaleMetrics(s, expenses);
+    if (!m.isRecognized) continue;
+    salesRowsRecognized += 1;
+    salesCount += Number(s.quantity) || 1;
+    revenueSold = roundMoney(revenueSold + m.recognizedRevenue);
+    directCosts = roundMoney(directCosts + m.directCost);
+
+    if (s.productId) {
+      const prev = realizedByProductId.get(s.productId) || { quantity: 0, revenue: 0 };
+      realizedByProductId.set(s.productId, {
+        quantity: prev.quantity + (Number(s.quantity) || 1),
+        revenue: roundMoney(prev.revenue + m.recognizedRevenue),
+      });
+    }
+  }
+
+  // Caixa e Cobrança no período
+  let cashReceived = 0;
+  let openReceivable = 0;
+  let cardFees = 0;
+  let receivablesRegisteredCount = 0;
+
+  for (const rec of receivables) {
+    const sale = rec.saleId ? salesMap.get(rec.saleId) : null;
+    if (sale && sale.status === 'Cancelada') continue;
+    const recMetrics = computeReceivableMetrics(rec, todayYmd);
+
+    if (inPeriodDate(rec.receivedDate)) {
+      cashReceived = roundMoney(cashReceived + roundMoney(rec.receivedAmount));
+    }
+
+    const refSaleDate = sale?.saleDate || rec.dueDate;
+    if (inPeriodDate(refSaleDate)) {
+      openReceivable = roundMoney(openReceivable + recMetrics.balance);
+      cardFees = roundMoney(cardFees + roundMoney(rec.cardFee));
+      receivablesRegisteredCount += 1;
+    }
+  }
+
+  // Despesas no período
+  let operationalExpenses = 0;
+  let expensesPaid = 0;
+
+  for (const exp of expenses) {
+    if (exp.expenseType !== 'Custo direto' && inPeriodDate(exp.expenseDate)) {
+      operationalExpenses = roundMoney(operationalExpenses + roundMoney(exp.amount));
+    }
+    if (inPeriodDate(exp.paidDate)) {
+      expensesPaid = roundMoney(expensesPaid + roundMoney(exp.paidAmount));
+    }
+  }
+
+  const grossProfit = roundMoney(revenueSold - directCosts);
+  const estimatedResult = roundMoney(grossProfit - operationalExpenses - cardFees);
+  const cashResult = roundMoney(cashReceived - expensesPaid);
+  const averageTicket = salesRowsRecognized > 0 ? roundMoney(revenueSold / salesRowsRecognized) : 0;
+
+  const salesRemaining = Math.max(salesGoal - salesCount, 0);
+  const revenueRemaining = Math.max(roundMoney(revenueGoal - revenueSold), 0);
+  const salesGoalPct = salesGoal > 0 ? salesCount / salesGoal : null;
+  const revenueGoalPct = revenueGoal > 0 ? revenueSold / revenueGoal : null;
+  const overdue = getOverdueReceivablesSummary(receivables, sales, todayYmd);
+
+  const productRows = products
+    .filter((p) => p.active || goalByProductId.has(p.id) || realizedByProductId.has(p.id))
+    .map((p) => {
+      const g = goalByProductId.get(p.id) || { quantity: 0, revenue: 0 };
+      const r = realizedByProductId.get(p.id) || { quantity: 0, revenue: 0 };
+      return {
+        productId: p.id,
+        productName: p.name,
+        goalQty: g.quantity,
+        goalRevenue: g.revenue,
+        realizedQty: r.quantity,
+        realizedRevenue: r.revenue,
+      };
+    });
+
+  return {
+    monthKey,
+    periodMode,
+    periodLabel,
+    progress: null,
+    sales: {
+      goal: salesGoal,
+      realized: salesCount,
+      remaining: salesRemaining,
+      pct: salesGoalPct,
+    },
+    revenue: {
+      goal: revenueGoal,
+      sold: revenueSold,
+      remaining: revenueRemaining,
+      pct: revenueGoalPct,
+    },
+    cash: {
+      received: cashReceived,
+      openReceivable,
+      expensesPaid,
+      cashResult,
+    },
+    result: {
+      directCosts,
+      grossProfit,
+      operationalExpenses,
+      cardFees,
+      estimatedResult,
+      averageTicket,
+    },
+    pace: null,
     billing: {
       overdueCount: overdue.count,
       overdueAmount: overdue.totalAmount,

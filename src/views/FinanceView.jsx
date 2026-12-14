@@ -15,6 +15,7 @@ import {
   computeAnnualSummary,
   computeExpenseMetrics,
   computeMonthlyDashboard,
+  computePeriodDashboard,
   computeReceivableMetrics,
   computeSaleMetrics,
   createMonthlyGoalRecord,
@@ -107,7 +108,7 @@ export function FinanceView() {
 
   const today = getLocalDateString();
   const [monthKey, setMonthKey] = useState(() => getMonthKey(today));
-  const [panelMode, setPanelMode] = useState('mensal'); // 'mensal' | 'anual'
+  const [panelMode, setPanelMode] = useState('all'); // 'all' | 'last_12m' | 'month' | 'anual'
   const [salesScope, setSalesScope] = useState('all'); // 'all' | 'month'
   const [recFilter, setRecFilter] = useState('all'); // 'all' | 'open' | 'overdue' | 'paid'
   const [expScope, setExpScope] = useState('all'); // 'all' | 'month'
@@ -132,7 +133,7 @@ export function FinanceView() {
     [finance.products]
   );
 
-  const dashboard = useMemo(
+  const monthlyDashboard = useMemo(
     () =>
       computeMonthlyDashboard({
         monthKey,
@@ -145,6 +146,22 @@ export function FinanceView() {
         todayYmd: today,
       }),
     [monthKey, finance, today]
+  );
+
+  const dashboard = useMemo(
+    () =>
+      computePeriodDashboard({
+        periodMode: panelMode === 'anual' ? 'month' : panelMode,
+        monthKey,
+        products: finance.products,
+        productPrices: finance.productPrices,
+        goals: finance.monthlyGoals,
+        sales: finance.sales,
+        receivables: finance.receivables,
+        expenses: finance.expenses,
+        todayYmd: today,
+      }),
+    [panelMode, monthKey, finance, today]
   );
 
   const annual = useMemo(
@@ -284,7 +301,10 @@ export function FinanceView() {
           <div className="inline-flex items-center rounded-[6px] border border-brand-stone bg-brand-white">
             <button
               type="button"
-              onClick={() => setMonthKey(getPreviousMonthKey(monthKey))}
+              onClick={() => {
+                setMonthKey(getPreviousMonthKey(monthKey));
+                if (panelMode === 'all' || panelMode === 'last_12m') setPanelMode('month');
+              }}
               aria-label="Mês anterior"
               className="inline-flex h-9 w-9 items-center justify-center text-brand-graphite hover:bg-brand-ivory cursor-pointer rounded-l-[6px]"
             >
@@ -296,7 +316,10 @@ export function FinanceView() {
             </span>
             <button
               type="button"
-              onClick={() => setMonthKey(getNextMonthKey(monthKey))}
+              onClick={() => {
+                setMonthKey(getNextMonthKey(monthKey));
+                if (panelMode === 'all' || panelMode === 'last_12m') setPanelMode('month');
+              }}
               aria-label="Próximo mês"
               className="inline-flex h-9 w-9 items-center justify-center text-brand-graphite hover:bg-brand-ivory cursor-pointer rounded-r-[6px]"
             >
@@ -343,39 +366,36 @@ export function FinanceView() {
         })}
       </nav>
 
-      {/* SUB-ABA 1: PAINEL (MENSAL E ANUAL) */}
+      {/* SUB-ABA 1: PAINEL (TODO O PERÍODO, ÚLTIMOS 12 MESES, MÊS E RESUMO ANUAL) */}
       {financeSubTab === 'painel' ? (
         <div className="space-y-6">
-          <div className="flex items-center justify-between gap-3">
-            <div className="inline-flex rounded-[6px] border border-brand-stone bg-brand-white p-0.5">
-              <button
-                type="button"
-                onClick={() => setPanelMode('mensal')}
-                className={`rounded-[4px] px-3 py-1.5 text-[12px] font-semibold cursor-pointer ${
-                  panelMode === 'mensal'
-                    ? 'bg-brand-black text-brand-ivory'
-                    : 'text-brand-graphite hover:text-brand-black'
-                }`}
-              >
-                Visão Mensal
-              </button>
-              <button
-                type="button"
-                onClick={() => setPanelMode('anual')}
-                className={`rounded-[4px] px-3 py-1.5 text-[12px] font-semibold cursor-pointer ${
-                  panelMode === 'anual'
-                    ? 'bg-brand-black text-brand-ivory'
-                    : 'text-brand-graphite hover:text-brand-black'
-                }`}
-              >
-                Resumo Anual ({selectedYear})
-              </button>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex flex-wrap rounded-[6px] border border-brand-stone bg-brand-white p-0.5">
+              {[
+                { id: 'all', label: 'Todo o período' },
+                { id: 'last_12m', label: 'Últimos 12 meses' },
+                { id: 'month', label: `Mês (${formatMonthLabel(monthKey)})` },
+                { id: 'anual', label: `Resumo Anual (${selectedYear})` },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPanelMode(opt.id)}
+                  className={`rounded-[4px] px-3 py-1.5 text-[12px] font-semibold cursor-pointer ${
+                    panelMode === opt.id
+                      ? 'bg-brand-black text-brand-ivory'
+                      : 'text-brand-graphite hover:text-brand-black'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
 
-          {panelMode === 'mensal' ? (
+          {panelMode !== 'anual' ? (
             <>
-              {dashboard.sales.realized === 0 && finance.sales.length > 0 ? (
+              {panelMode === 'month' && dashboard.sales.realized === 0 && finance.sales.length > 0 ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-brand-stone bg-brand-white px-4 py-2.5 text-[13px] text-brand-graphite">
                   <span>
                     Sem vendas em <strong>{formatMonthLabel(monthKey)}</strong>. Você possui{' '}
@@ -386,17 +406,17 @@ export function FinanceView() {
                   <div className="flex items-center gap-3 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setPanelMode('anual')}
+                      onClick={() => setPanelMode('all')}
                       className="font-semibold text-brand-accent hover:underline cursor-pointer"
                     >
-                      Ver Resumo Anual
+                      Ver todo o período
                     </button>
                     <button
                       type="button"
-                      onClick={() => setFinanceSubTab('recebimentos')}
+                      onClick={() => setPanelMode('anual')}
                       className="font-semibold text-brand-black hover:underline cursor-pointer"
                     >
-                      Ver todas as vendas
+                      Resumo Anual
                     </button>
                   </div>
                 </div>
@@ -442,7 +462,9 @@ export function FinanceView() {
                 </section>
 
                 <section className="rounded-[8px] border border-brand-stone bg-brand-white p-4 space-y-2.5">
-                  <div className="editorial-label text-[11px] text-brand-muted">Caixa do mês</div>
+                  <div className="editorial-label text-[11px] text-brand-muted">
+                    {panelMode === 'month' ? 'Caixa do mês' : 'Caixa consolidado'}
+                  </div>
                   <div className="font-heading text-[26px] font-extrabold tabular-nums text-brand-black">
                     {formatBRL(dashboard.cash.cashResult)}
                   </div>
@@ -458,7 +480,7 @@ export function FinanceView() {
                       <span className="tabular-nums">{formatBRL(dashboard.cash.expensesPaid)}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span>A receber (vendas do mês)</span>
+                      <span>A receber no período</span>
                       <span className="tabular-nums">{formatBRL(dashboard.cash.openReceivable)}</span>
                     </div>
                   </div>
@@ -492,36 +514,70 @@ export function FinanceView() {
                 </section>
               </div>
 
-              {/* Ritmo do mês + Cobrança */}
+              {/* Ritmo do mês (modo mensal) ou Custos e Margem (consolidado) + Cobrança */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <section className="rounded-[8px] border border-brand-stone bg-brand-white p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="editorial-label text-[11px] text-brand-muted">Ritmo do mês</span>
-                    <StatusPill status={dashboard.pace.status} />
-                  </div>
-                  <div className="grid grid-cols-3 gap-3 text-[13px]">
-                    <div>
-                      <div className="text-brand-muted text-[12px]">Dias decorridos</div>
-                      <div className="font-semibold tabular-nums text-[16px]">
-                        {dashboard.pace.daysElapsed}
+                {panelMode === 'month' && dashboard.pace ? (
+                  <section className="rounded-[8px] border border-brand-stone bg-brand-white p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="editorial-label text-[11px] text-brand-muted">Ritmo do mês</span>
+                      <StatusPill status={dashboard.pace.status} />
+                    </div>
+                    <div className="grid grid-cols-3 gap-3 text-[13px]">
+                      <div>
+                        <div className="text-brand-muted text-[12px]">Dias decorridos</div>
+                        <div className="font-semibold tabular-nums text-[16px]">
+                          {dashboard.pace.daysElapsed}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-brand-muted text-[12px]">Dias restantes</div>
+                        <div className="font-semibold tabular-nums text-[16px]">
+                          {dashboard.pace.daysRemaining}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-brand-muted text-[12px]">Vendas/dia nec.</div>
+                        <div className="font-semibold tabular-nums text-[16px]">
+                          {dashboard.pace.salesPerDayNeeded.toLocaleString('pt-BR', {
+                            maximumFractionDigits: 2,
+                          })}
+                        </div>
                       </div>
                     </div>
-                    <div>
-                      <div className="text-brand-muted text-[12px]">Dias restantes</div>
-                      <div className="font-semibold tabular-nums text-[16px]">
-                        {dashboard.pace.daysRemaining}
+                  </section>
+                ) : (
+                  <section className="rounded-[8px] border border-brand-stone bg-brand-white p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="editorial-label text-[11px] text-brand-muted">
+                        Custos e margem ({dashboard.periodLabel})
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-3 text-[13px]">
+                      <div>
+                        <div className="text-brand-muted text-[12px]">Custos diretos</div>
+                        <div className="font-semibold tabular-nums text-[16px]">
+                          {formatBRL(dashboard.result.directCosts)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-brand-muted text-[12px]">Taxas de cartão</div>
+                        <div className="font-semibold tabular-nums text-[16px]">
+                          {formatBRL(dashboard.result.cardFees)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-brand-muted text-[12px]">Margem líquida</div>
+                        <div className="font-semibold tabular-nums text-[16px]">
+                          {dashboard.revenue.sold > 0
+                            ? formatRatioPct(
+                                dashboard.result.estimatedResult / dashboard.revenue.sold
+                              )
+                            : '-'}
+                        </div>
                       </div>
                     </div>
-                    <div>
-                      <div className="text-brand-muted text-[12px]">Vendas/dia nec.</div>
-                      <div className="font-semibold tabular-nums text-[16px]">
-                        {dashboard.pace.salesPerDayNeeded.toLocaleString('pt-BR', {
-                          maximumFractionDigits: 2,
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                </section>
+                  </section>
+                )}
 
                 <section className="rounded-[8px] border border-brand-stone bg-brand-white p-4 space-y-3">
                   <div className="flex items-center justify-between">
@@ -561,7 +617,7 @@ export function FinanceView() {
                       </div>
                     </div>
                     <div>
-                      <div className="text-brand-muted text-[12px]">Recebimentos no mês</div>
+                      <div className="text-brand-muted text-[12px]">Recebimentos</div>
                       <div className="font-semibold tabular-nums text-[16px]">
                         {dashboard.billing.registeredCount}
                       </div>
@@ -574,7 +630,7 @@ export function FinanceView() {
               <section className="rounded-[8px] border border-brand-stone bg-brand-white overflow-hidden">
                 <div className="flex items-center justify-between border-b border-brand-stone px-4 py-3">
                   <h2 className="font-heading text-[15px] font-bold text-brand-black">
-                    Desempenho por serviço no mês
+                    Desempenho por serviço ({dashboard.periodLabel})
                   </h2>
                   <button
                     type="button"
@@ -657,7 +713,7 @@ export function FinanceView() {
                         key={m.monthKey}
                         onClick={() => {
                           setMonthKey(m.monthKey);
-                          setPanelMode('mensal');
+                          setPanelMode('month');
                         }}
                         className={`cursor-pointer hover:bg-brand-ivory/60 ${
                           m.monthKey === monthKey ? 'bg-brand-ivory/80 font-medium' : ''
@@ -1107,7 +1163,7 @@ export function FinanceView() {
                   Metas de {formatMonthLabel(monthKey)}
                 </h2>
                 <p className="text-[12px] text-brand-muted">
-                  Total: {dashboard.sales.goal} vendas ({formatBRL(dashboard.revenue.goal)})
+                  Total: {monthlyDashboard.sales.goal} vendas ({formatBRL(monthlyDashboard.revenue.goal)})
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
