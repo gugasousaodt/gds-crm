@@ -959,35 +959,30 @@ export function FinanceView() {
                           <StatusPill status={metrics.status} />
                         </td>
                         <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                          {metrics.status !== 'Recebido' ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            {metrics.status !== 'Recebido' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickReceive(rec)}
+                                title="Marcar como recebido hoje"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[#1D6A40] hover:bg-[#E8F4ED] cursor-pointer"
+                              >
+                                <CheckCircle2 className="h-4 w-4" />
+                              </button>
+                            ) : null}
                             <button
                               type="button"
-                              onClick={() => handleQuickReceive(rec)}
-                              title="Marcar como recebido hoje"
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[#1D6A40] hover:bg-[#E8F4ED] cursor-pointer"
+                              onClick={() => {
+                                setEditingRec(rec);
+                                setRecModalOpen(true);
+                              }}
+                              title="Editar ou excluir recebimento"
+                              className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand-stone px-2.5 text-[12px] font-medium text-brand-black hover:bg-brand-ivory cursor-pointer"
                             >
-                              <CheckCircle2 className="h-4 w-4" />
+                              <Pencil className="h-3.5 w-3.5" />
+                              Editar
                             </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingRec(rec);
-                              setRecModalOpen(true);
-                            }}
-                            title="Editar recebimento"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-brand-graphite hover:bg-brand-ivory cursor-pointer"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteReceivable(rec.id)}
-                            title="Excluir recebimento"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-brand-muted hover:bg-[#FCECEB] hover:text-status-error cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1075,18 +1070,11 @@ export function FinanceView() {
                                 setEditingSale(sale);
                                 setSaleModalOpen(true);
                               }}
-                              title="Editar venda"
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-brand-graphite hover:bg-brand-ivory cursor-pointer"
+                              title="Editar ou excluir venda"
+                              className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand-stone px-2.5 text-[12px] font-medium text-brand-black hover:bg-brand-ivory cursor-pointer"
                             >
                               <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => deleteSale(sale.id)}
-                              title="Excluir venda"
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-brand-muted hover:bg-[#FCECEB] hover:text-status-error cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              Editar
                             </button>
                           </td>
                         </tr>
@@ -1171,35 +1159,30 @@ export function FinanceView() {
                             <StatusPill status={metrics.status} />
                           </td>
                           <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                            {metrics.status !== 'Pago' ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              {metrics.status !== 'Pago' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleQuickPayExpense(exp)}
+                                  title="Marcar como paga hoje"
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[#1D6A40] hover:bg-[#E8F4ED] cursor-pointer"
+                                >
+                                  <CheckCircle2 className="h-4 w-4" />
+                                </button>
+                              ) : null}
                               <button
                                 type="button"
-                                onClick={() => handleQuickPayExpense(exp)}
-                                title="Marcar como paga hoje"
-                                className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[#1D6A40] hover:bg-[#E8F4ED] cursor-pointer"
+                                onClick={() => {
+                                  setEditingExp(exp);
+                                  setExpModalOpen(true);
+                                }}
+                                title="Editar ou excluir despesa"
+                                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand-stone px-2.5 text-[12px] font-medium text-brand-black hover:bg-brand-ivory cursor-pointer"
                               >
-                                <CheckCircle2 className="h-4 w-4" />
+                                <Pencil className="h-3.5 w-3.5" />
+                                Editar
                               </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingExp(exp);
-                                setExpModalOpen(true);
-                              }}
-                              title="Editar despesa"
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-brand-graphite hover:bg-brand-ivory cursor-pointer"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => deleteExpense(exp.id)}
-                              title="Excluir despesa"
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-brand-muted hover:bg-[#FCECEB] hover:text-status-error cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1426,6 +1409,7 @@ export function FinanceView() {
         existingSales={finance.sales}
         onSaveSaleWithReceivables={saveSaleWithReceivables}
         onSaveSale={saveSale}
+        onDeleteSale={deleteSale}
       />
 
       <ReceivableModal
@@ -1434,6 +1418,7 @@ export function FinanceView() {
         editingReceivable={editingRec}
         sales={finance.sales}
         onSave={saveReceivable}
+        onDeleteReceivable={deleteReceivable}
       />
 
       <ExpenseModal
@@ -1442,6 +1427,7 @@ export function FinanceView() {
         editingExpense={editingExp}
         sales={finance.sales}
         onSave={saveExpense}
+        onDeleteExpense={deleteExpense}
       />
 
       <ProductModal

@@ -42,6 +42,7 @@ export function SaleModal({
   existingSales = [],
   onSaveSaleWithReceivables,
   onSaveSale,
+  onDeleteSale,
 }) {
   const isEditing = Boolean(editingSale);
   const today = getLocalDateString();
@@ -69,6 +70,8 @@ export function SaleModal({
   const [markFirstPaid, setMarkFirstPaid] = useState(false);
   const [firstCardFeeInput, setFirstCardFeeInput] = useState('0');
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
 
   const activeProducts = useMemo(
@@ -79,6 +82,7 @@ export function SaleModal({
   useEffect(() => {
     if (!open) return;
     setError('');
+    setConfirmDelete(false);
     if (editingSale) {
       setContactId(editingSale.contactId || '');
       setClientName(editingSale.clientName || '');
@@ -244,6 +248,23 @@ export function SaleModal({
       setError(err?.message || 'Não foi possível salvar a venda.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!editingSale || !onDeleteSale) return;
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    setDeleting(true);
+    try {
+      await onDeleteSale(editingSale.id);
+      onOpenChange(false);
+    } catch (err) {
+      setError(err?.message || 'Não foi possível excluir a venda.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -529,13 +550,37 @@ export function SaleModal({
           />
         </div>
 
-        <div className="flex justify-end gap-2 pt-2 border-t border-brand-stone">
-          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-            Cancelar
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? 'Salvando...' : isEditing ? 'Salvar alterações' : 'Registrar venda'}
-          </Button>
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-brand-stone">
+          {isEditing && onDeleteSale ? (
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleting}
+              className={`inline-flex items-center gap-1.5 rounded-[6px] px-2.5 py-1.5 text-[12px] font-medium cursor-pointer transition-colors ${
+                confirmDelete
+                  ? 'bg-status-error text-brand-white'
+                  : 'text-status-error hover:bg-[#FCECEB]'
+              }`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {deleting
+                ? 'Excluindo...'
+                : confirmDelete
+                  ? 'Confirmar exclusão'
+                  : 'Excluir venda'}
+            </button>
+          ) : (
+            <span />
+          )}
+
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Salvando...' : isEditing ? 'Salvar alterações' : 'Registrar venda'}
+            </Button>
+          </div>
         </div>
       </form>
     </ModalDialog>
@@ -548,6 +593,7 @@ export function ReceivableModal({
   editingReceivable = null,
   sales = [],
   onSave,
+  onDeleteReceivable,
 }) {
   const isEditing = Boolean(editingReceivable);
   const today = getLocalDateString();
@@ -562,11 +608,14 @@ export function ReceivableModal({
   const [paymentMethod, setPaymentMethod] = useState('PIX');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setError('');
+    setConfirmDelete(false);
     if (editingReceivable) {
       setSaleId(editingReceivable.saleId || '');
       setInstallmentLabel(editingReceivable.installmentLabel || 'Integral');
@@ -634,6 +683,23 @@ export function ReceivableModal({
       setError(err?.message || 'Não foi possível salvar o recebimento.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!editingReceivable || !onDeleteReceivable) return;
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    setDeleting(true);
+    try {
+      await onDeleteReceivable(editingReceivable.id);
+      onOpenChange(false);
+    } catch (err) {
+      setError(err?.message || 'Não foi possível excluir o recebimento.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -770,13 +836,37 @@ export function ReceivableModal({
           />
         </div>
 
-        <div className="flex justify-end gap-2 pt-2 border-t border-brand-stone">
-          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-            Cancelar
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? 'Salvando...' : 'Salvar recebimento'}
-          </Button>
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-brand-stone">
+          {isEditing && onDeleteReceivable ? (
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleting}
+              className={`inline-flex items-center gap-1.5 rounded-[6px] px-2.5 py-1.5 text-[12px] font-medium cursor-pointer transition-colors ${
+                confirmDelete
+                  ? 'bg-status-error text-brand-white'
+                  : 'text-status-error hover:bg-[#FCECEB]'
+              }`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {deleting
+                ? 'Excluindo...'
+                : confirmDelete
+                  ? 'Confirmar exclusão'
+                  : 'Excluir recebimento'}
+            </button>
+          ) : (
+            <span />
+          )}
+
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Salvando...' : 'Salvar recebimento'}
+            </Button>
+          </div>
         </div>
       </form>
     </ModalDialog>
@@ -789,6 +879,7 @@ export function ExpenseModal({
   editingExpense = null,
   sales = [],
   onSave,
+  onDeleteExpense,
 }) {
   const isEditing = Boolean(editingExpense);
   const today = getLocalDateString();
@@ -804,11 +895,14 @@ export function ExpenseModal({
   const [paidAmountInput, setPaidAmountInput] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setError('');
+    setConfirmDelete(false);
     if (editingExpense) {
       setExpenseDate(editingExpense.expenseDate || today);
       setDueDate(editingExpense.dueDate || '');
@@ -883,6 +977,23 @@ export function ExpenseModal({
       setError(err?.message || 'Não foi possível salvar a despesa.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!editingExpense || !onDeleteExpense) return;
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    setDeleting(true);
+    try {
+      await onDeleteExpense(editingExpense.id);
+      onOpenChange(false);
+    } catch (err) {
+      setError(err?.message || 'Não foi possível excluir a despesa.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -1034,13 +1145,37 @@ export function ExpenseModal({
           />
         </div>
 
-        <div className="flex justify-end gap-2 pt-2 border-t border-brand-stone">
-          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-            Cancelar
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? 'Salvando...' : 'Salvar despesa'}
-          </Button>
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-brand-stone">
+          {isEditing && onDeleteExpense ? (
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleting}
+              className={`inline-flex items-center gap-1.5 rounded-[6px] px-2.5 py-1.5 text-[12px] font-medium cursor-pointer transition-colors ${
+                confirmDelete
+                  ? 'bg-status-error text-brand-white'
+                  : 'text-status-error hover:bg-[#FCECEB]'
+              }`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {deleting
+                ? 'Excluindo...'
+                : confirmDelete
+                  ? 'Confirmar exclusão'
+                  : 'Excluir despesa'}
+            </button>
+          ) : (
+            <span />
+          )}
+
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Salvando...' : 'Salvar despesa'}
+            </Button>
+          </div>
         </div>
       </form>
     </ModalDialog>
