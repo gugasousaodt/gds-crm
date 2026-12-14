@@ -666,7 +666,7 @@ export function ReceivableModal({
       const record = createReceivableRecord(
         {
           ...(editingReceivable || {}),
-          saleId: saleId || null,
+          saleId: editingReceivable?.recurrenceId ? null : saleId || null,
           installmentLabel,
           dueDate,
           expectedAmount,
@@ -720,21 +720,30 @@ export function ReceivableModal({
         ) : null}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className={labelClass}>Venda vinculada</label>
-            <select
-              className={inputClass}
-              value={saleId}
-              onChange={(e) => setSaleId(e.target.value)}
-            >
-              <option value="">Sem vínculo</option>
-              {sales.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.code} ({s.clientName} - {s.productName})
-                </option>
-              ))}
-            </select>
-          </div>
+          {editingReceivable?.recurrenceId ? (
+            <div>
+              <label className={labelClass}>Origem</label>
+              <div className="flex h-[38px] items-center rounded-[6px] border border-brand-stone bg-brand-ivory px-3 text-[13px] font-medium text-brand-graphite">
+                Contrato recorrente (mensalidade)
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label className={labelClass}>Venda vinculada</label>
+              <select
+                className={inputClass}
+                value={saleId}
+                onChange={(e) => setSaleId(e.target.value)}
+              >
+                <option value="">Sem vínculo</option>
+                {sales.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.code} ({s.clientName} - {s.productName})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label className={labelClass}>Descrição da parcela</label>
             <input

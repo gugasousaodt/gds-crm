@@ -563,7 +563,7 @@ export function computeMonthlyDashboard({
       cashReceived = roundMoney(cashReceived + roundMoney(rec.receivedAmount));
     }
 
-    const isRecurringInstallment = Boolean(rec.recurrenceId);
+    const isRecurringInstallment = Boolean(rec.recurrenceId && !rec.saleId);
     const refMonthMatches = isRecurringInstallment
       ? (rec.competenceMonth || getMonthKey(rec.dueDate)) === monthKey
       : isDateInRange(sale?.saleDate || rec.dueDate, start, end);
@@ -822,7 +822,7 @@ export function computePeriodDashboard({
       cashReceived = roundMoney(cashReceived + roundMoney(rec.receivedAmount));
     }
 
-    const isRecurringInstallment = Boolean(rec.recurrenceId);
+    const isRecurringInstallment = Boolean(rec.recurrenceId && !rec.saleId);
     const inPeriodRef = isRecurringInstallment
       ? inPeriodMonth(rec.competenceMonth || getMonthKey(rec.dueDate))
       : inPeriodDate(sale?.saleDate || rec.dueDate);
