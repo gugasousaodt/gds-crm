@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertCircle,
   ArrowRight,
   Calendar,
   Check,
@@ -11,7 +12,8 @@ import {
 import { WALLETS } from '../domain/constants.js';
 import { getTodayQueues } from '../domain/contacts.js';
 import { describeDueDate, formatLocalDateLong, getLocalDateString } from '../domain/dates.js';
-import { getContactDisplayName, getContactSecondaryName } from '../domain/formatters.js';
+import { getOverdueReceivablesSummary } from '../domain/finance.js';
+import { formatBRL, getContactDisplayName, getContactSecondaryName } from '../domain/formatters.js';
 import { useCrm } from '../context/CrmContext.jsx';
 import { CompleteActionModal, RescheduleModal } from '../components/modals/ActionModals.jsx';
 import { Button } from '../components/ui/Button.jsx';
@@ -111,10 +113,12 @@ function QueueRow({
 export function TodayView() {
   const {
     contacts,
+    finance,
     selectedContactId,
     openContact,
     setQuickLeadOpen,
     setActiveView,
+    openFinanceTab,
   } = useCrm();
 
   const [showUnplanned, setShowUnplanned] = useState(false);
@@ -127,6 +131,11 @@ export function TodayView() {
   const { overdue, dueToday, unplanned } = useMemo(
     () => getTodayQueues(contacts, todayYmd),
     [contacts, todayYmd]
+  );
+
+  const overdueReceivables = useMemo(
+    () => getOverdueReceivablesSummary(finance.receivables, finance.sales, todayYmd),
+    [finance.receivables, finance.sales, todayYmd]
   );
 
   const isBrandNew = contacts.length === 0;
@@ -147,6 +156,33 @@ export function TodayView() {
           </Button>
         </div>
       </header>
+
+      {/* Aviso discreto de cobranças vencidas */}
+      {overdueReceivables.count > 0 ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[#E6B8B4] bg-[#FCECEB] px-4 py-2.5 text-[13px] text-status-error"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+            <span>
+              <strong>
+                {overdueReceivables.count}{' '}
+                {overdueReceivables.count === 1 ? 'parcela vencida' : 'parcelas vencidas'}
+              </strong>{' '}
+              no Financeiro ({formatBRL(overdueReceivables.totalAmount)}).
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => openFinanceTab('recebimentos')}
+            className="inline-flex items-center gap-1 font-semibold underline-offset-2 hover:underline cursor-pointer shrink-0"
+          >
+            <span>Ver cobranças</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : null}
 
       {/* Instalação nova: base vazia */}
       {isBrandNew ? (

@@ -11,6 +11,7 @@ import { TodayView } from './views/TodayView.jsx';
 import { TriageView } from './views/TriageView.jsx';
 import { PipelineView } from './views/PipelineView.jsx';
 import { IndicatorsView } from './views/IndicatorsView.jsx';
+import { FinanceView } from './views/FinanceView.jsx';
 import { BackupView } from './views/BackupView.jsx';
 
 function CrmContent() {
@@ -51,6 +52,8 @@ function CrmContent() {
       return <PipelineView viewKey="encerrados" />;
     case 'indicadores':
       return <IndicatorsView />;
+    case 'financeiro':
+      return <FinanceView />;
     case 'backup':
       return <BackupView />;
     case 'hoje':

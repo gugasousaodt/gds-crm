@@ -48,6 +48,16 @@ export function CrmProvider({
   });
   const [preferences, setPreferences] = useState({});
   const [meta, setMeta] = useState({ lastBackupAt: null });
+  const [finance, setFinance] = useState({
+    products: [],
+    productPrices: [],
+    monthlyGoals: [],
+    sales: [],
+    receivables: [],
+    expenses: [],
+    schemaMissing: false,
+  });
+  const [financeSubTab, setFinanceSubTab] = useState('painel');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
 
@@ -84,6 +94,9 @@ export function CrmProvider({
       setCustomStages(state.customStages);
       setPreferences(state.preferences);
       setMeta(state.meta || { lastBackupAt: null });
+      if (state.finance) {
+        setFinance(state.finance);
+      }
       setLoadError(null);
       return state;
     } catch (err) {
@@ -448,6 +461,232 @@ export function CrmProvider({
       });
   }, [events, selectedContactId]);
 
+  const openFinanceTab = useCallback((subTab = 'painel') => {
+    setFinanceSubTab(subTab);
+    setActiveView('financeiro');
+  }, []);
+
+  const saveProduct = useCallback(
+    async (product, initialPrice = null) => {
+      const res = await repo.saveProduct(product, initialPrice);
+      setFinance((prev) => ({
+        ...prev,
+        products: prev.products.some((p) => p.id === res.product.id)
+          ? prev.products.map((p) => (p.id === res.product.id ? res.product : p))
+          : [...prev.products, res.product],
+        productPrices: res.productPrice
+          ? [res.productPrice, ...prev.productPrices]
+          : prev.productPrices,
+      }));
+      showToast('Serviço salvo com sucesso.', 'success');
+      return res;
+    },
+    [repo, showToast]
+  );
+
+  const deleteProduct = useCallback(
+    async (productId) => {
+      await repo.deleteProduct(productId);
+      setFinance((prev) => ({
+        ...prev,
+        products: prev.products.filter((p) => p.id !== productId),
+        productPrices: prev.productPrices.filter((pr) => pr.productId !== productId),
+        monthlyGoals: prev.monthlyGoals.filter((g) => g.productId !== productId),
+      }));
+      showToast('Serviço excluído.', 'success');
+    },
+    [repo, showToast]
+  );
+
+  const saveProductPrice = useCallback(
+    async (priceRecord, updatedPreviousPrice = null) => {
+      const res = await repo.saveProductPrice(priceRecord, updatedPreviousPrice);
+      setFinance((prev) => {
+        let nextPrices = prev.productPrices.map((p) =>
+          updatedPreviousPrice && p.id === updatedPreviousPrice.id ? updatedPreviousPrice : p
+        );
+        if (nextPrices.some((p) => p.id === res.productPrice.id)) {
+          nextPrices = nextPrices.map((p) => (p.id === res.productPrice.id ? res.productPrice : p));
+        } else {
+          nextPrices = [res.productPrice, ...nextPrices];
+        }
+        return { ...prev, productPrices: nextPrices };
+      });
+      showToast('Vigência de preço salva.', 'success');
+      return res;
+    },
+    [repo, showToast]
+  );
+
+  const deleteProductPrice = useCallback(
+    async (priceId) => {
+      await repo.deleteProductPrice(priceId);
+      setFinance((prev) => ({
+        ...prev,
+        productPrices: prev.productPrices.filter((p) => p.id !== priceId),
+      }));
+      showToast('Vigência de preço removida.', 'success');
+    },
+    [repo, showToast]
+  );
+
+  const saveMonthlyGoal = useCallback(
+    async (goal) => {
+      const res = await repo.saveMonthlyGoal(goal);
+      setFinance((prev) => {
+        const exists = prev.monthlyGoals.some(
+          (g) => g.id === res.goal.id || (g.monthKey === res.goal.monthKey && g.productId === res.goal.productId)
+        );
+        return {
+          ...prev,
+          monthlyGoals: exists
+            ? prev.monthlyGoals.map((g) =>
+                g.id === res.goal.id || (g.monthKey === res.goal.monthKey && g.productId === res.goal.productId)
+                  ? res.goal
+                  : g
+              )
+            : [res.goal, ...prev.monthlyGoals],
+        };
+      });
+      showToast('Meta mensal salva.', 'success');
+      return res.goal;
+    },
+    [repo, showToast]
+  );
+
+  const saveMonthlyGoalsBatch = useCallback(
+    async (goals) => {
+      const res = await repo.saveMonthlyGoalsBatch(goals);
+      setFinance((prev) => {
+        const next = [...prev.monthlyGoals];
+        for (const g of res.goals) {
+          const idx = next.findIndex((item) => item.monthKey === g.monthKey && item.productId === g.productId);
+          if (idx >= 0) next[idx] = g;
+          else next.unshift(g);
+        }
+        return { ...prev, monthlyGoals: next };
+      });
+      showToast(`${res.goals.length} metas copiadas para o mês.`, 'success');
+      return res.goals;
+    },
+    [repo, showToast]
+  );
+
+  const deleteMonthlyGoal = useCallback(
+    async (goalId) => {
+      await repo.deleteMonthlyGoal(goalId);
+      setFinance((prev) => ({
+        ...prev,
+        monthlyGoals: prev.monthlyGoals.filter((g) => g.id !== goalId),
+      }));
+      showToast('Meta removida.', 'success');
+    },
+    [repo, showToast]
+  );
+
+  const saveSaleWithReceivables = useCallback(
+    async (sale, receivables = [], { silentToast = false } = {}) => {
+      const res = await repo.saveSaleWithReceivables(sale, receivables);
+      setFinance((prev) => ({
+        ...prev,
+        sales: prev.sales.some((s) => s.id === res.sale.id)
+          ? prev.sales.map((s) => (s.id === res.sale.id ? res.sale : s))
+          : [res.sale, ...prev.sales],
+        receivables: [
+          ...res.receivables,
+          ...prev.receivables.filter((r) => !res.receivables.some((nr) => nr.id === r.id)),
+        ],
+      }));
+      if (!silentToast) {
+        showToast('Venda registrada no Financeiro.', 'success');
+      }
+      return res;
+    },
+    [repo, showToast]
+  );
+
+  const saveSale = useCallback(
+    async (sale) => {
+      const res = await repo.saveSale(sale);
+      setFinance((prev) => ({
+        ...prev,
+        sales: prev.sales.some((s) => s.id === res.sale.id)
+          ? prev.sales.map((s) => (s.id === res.sale.id ? res.sale : s))
+          : [res.sale, ...prev.sales],
+      }));
+      showToast('Venda atualizada.', 'success');
+      return res.sale;
+    },
+    [repo, showToast]
+  );
+
+  const deleteSale = useCallback(
+    async (saleId) => {
+      await repo.deleteSale(saleId);
+      setFinance((prev) => ({
+        ...prev,
+        sales: prev.sales.filter((s) => s.id !== saleId),
+        receivables: prev.receivables.filter((r) => r.saleId !== saleId),
+      }));
+      showToast('Venda removida.', 'success');
+    },
+    [repo, showToast]
+  );
+
+  const saveReceivable = useCallback(
+    async (receivable) => {
+      const res = await repo.saveReceivable(receivable);
+      setFinance((prev) => ({
+        ...prev,
+        receivables: prev.receivables.some((r) => r.id === res.receivable.id)
+          ? prev.receivables.map((r) => (r.id === res.receivable.id ? res.receivable : r))
+          : [res.receivable, ...prev.receivables],
+      }));
+      showToast('Recebimento salvo.', 'success');
+      return res.receivable;
+    },
+    [repo, showToast]
+  );
+
+  const deleteReceivable = useCallback(
+    async (receivableId) => {
+      await repo.deleteReceivable(receivableId);
+      setFinance((prev) => ({
+        ...prev,
+        receivables: prev.receivables.filter((r) => r.id !== receivableId),
+      }));
+      showToast('Recebimento removido.', 'success');
+    },
+    [repo, showToast]
+  );
+
+  const saveExpense = useCallback(
+    async (expense) => {
+      const res = await repo.saveExpense(expense);
+      setFinance((prev) => ({
+        ...prev,
+        expenses: prev.expenses.some((e) => e.id === res.expense.id)
+          ? prev.expenses.map((e) => (e.id === res.expense.id ? res.expense : e))
+          : [res.expense, ...prev.expenses],
+      }));
+      showToast('Despesa salva.', 'success');
+      return res.expense;
+    },
+    [repo, showToast]
+  );
+
+  const deleteExpense = useCallback(
+    async (expenseId) => {
+      await repo.deleteExpense(expenseId);
+      setFinance((prev) => ({
+        ...prev,
+        expenses: prev.expenses.filter((e) => e.id !== expenseId),
+      }));
+      showToast('Despesa removida.', 'success');
+    },
+    [repo, showToast]
+  );
+
   const value = useMemo(
     () => ({
       storageMode,
@@ -459,6 +698,10 @@ export function CrmProvider({
       customStages,
       preferences,
       meta,
+      finance,
+      financeSubTab,
+      setFinanceSubTab,
+      openFinanceTab,
       loading,
       loadError,
       activeView,
@@ -498,6 +741,20 @@ export function CrmProvider({
       deleteCustomStage,
       exportBackupJson,
       restoreBackupData,
+      saveProduct,
+      deleteProduct,
+      saveProductPrice,
+      deleteProductPrice,
+      saveMonthlyGoal,
+      saveMonthlyGoalsBatch,
+      deleteMonthlyGoal,
+      saveSaleWithReceivables,
+      saveSale,
+      deleteSale,
+      saveReceivable,
+      deleteReceivable,
+      saveExpense,
+      deleteExpense,
       isConflictError: (err) => err instanceof ConflictError || err?.code === 'CONFLICT',
     }),
     [
@@ -510,6 +767,9 @@ export function CrmProvider({
       customStages,
       preferences,
       meta,
+      finance,
+      financeSubTab,
+      openFinanceTab,
       loading,
       loadError,
       activeView,
@@ -547,6 +807,20 @@ export function CrmProvider({
       deleteCustomStage,
       exportBackupJson,
       restoreBackupData,
+      saveProduct,
+      deleteProduct,
+      saveProductPrice,
+      deleteProductPrice,
+      saveMonthlyGoal,
+      saveMonthlyGoalsBatch,
+      deleteMonthlyGoal,
+      saveSaleWithReceivables,
+      saveSale,
+      deleteSale,
+      saveReceivable,
+      deleteReceivable,
+      saveExpense,
+      deleteExpense,
     ]
   );
 

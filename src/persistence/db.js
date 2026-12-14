@@ -1,8 +1,16 @@
 import { DEFAULT_STAGES, WALLETS } from '../domain/constants.js';
 
 export const DB_NAME = 'gds_crm_db';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 const SYNC_CHANNEL_NAME = 'gds_crm_sync';
+export const FINANCE_STORES = [
+  'products',
+  'productPrices',
+  'monthlyGoals',
+  'sales',
+  'receivables',
+  'expenses',
+];
 
 const TAB_ID =
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -87,6 +95,11 @@ export function openDatabase(dbName = DB_NAME) {
       if (!db.objectStoreNames.contains('settings')) {
         db.createObjectStore('settings', { keyPath: 'key' });
       }
+      for (const storeName of FINANCE_STORES) {
+        if (!db.objectStoreNames.contains(storeName)) {
+          db.createObjectStore(storeName, { keyPath: 'id' });
+        }
+      }
     };
 
     request.onsuccess = () => resolve(request.result);
@@ -149,12 +162,19 @@ function maybeAddCustomStage(customStagesObj, group, stage) {
 
 export async function readAllState(dbName = DB_NAME) {
   const db = await openDatabase(dbName);
-  const tx = db.transaction(['contacts', 'events', 'settings'], 'readonly');
-  const [contacts, events, settingsRows] = await Promise.all([
-    reqToPromise(tx.objectStore('contacts').getAll()),
-    reqToPromise(tx.objectStore('events').getAll()),
-    reqToPromise(tx.objectStore('settings').getAll()),
-  ]);
+  const storeNames = ['contacts', 'events', 'settings', ...FINANCE_STORES];
+  const tx = db.transaction(storeNames, 'readonly');
+  const [
+    contacts,
+    events,
+    settingsRows,
+    products,
+    productPrices,
+    monthlyGoals,
+    sales,
+    receivables,
+    expenses,
+  ] = await Promise.all(storeNames.map((name) => reqToPromise(tx.objectStore(name).getAll())));
 
   const settingsMap = new Map(settingsRows.map((row) => [row.key, row.value]));
   const customStages = {
@@ -170,6 +190,15 @@ export async function readAllState(dbName = DB_NAME) {
     customStages,
     preferences,
     meta,
+    finance: {
+      products: products || [],
+      productPrices: productPrices || [],
+      monthlyGoals: monthlyGoals || [],
+      sales: sales || [],
+      receivables: receivables || [],
+      expenses: expenses || [],
+      schemaMissing: false,
+    },
   };
 }
 
@@ -705,14 +734,38 @@ export async function saveSetting(key, value, dbName = DB_NAME) {
   });
 }
 
+export async function putFinanceRecords(operations = [], dbName = DB_NAME) {
+  const db = await openDatabase(dbName);
+  const storeNames = [...new Set(operations.map((op) => op.store))];
+  if (storeNames.length === 0) return true;
+
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeNames, 'readwrite');
+    for (const op of operations) {
+      const store = tx.objectStore(op.store);
+      if (op.type === 'delete') {
+        store.delete(op.id);
+      } else {
+        store.put(op.record);
+      }
+    }
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'finance_updated' });
+      resolve(true);
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao salvar dados financeiros localmente.'));
+  });
+}
+
 export async function atomicRestoreDatabase(
-  { contacts, events, customStages, preferences },
+  { contacts, events, customStages, preferences, finance },
   nowIso = new Date().toISOString(),
   dbName = DB_NAME
 ) {
   const db = await openDatabase(dbName);
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['contacts', 'events', 'settings'], 'readwrite');
+    const storeNames = ['contacts', 'events', 'settings', ...FINANCE_STORES];
+    const tx = db.transaction(storeNames, 'readwrite');
     const contactsStore = tx.objectStore('contacts');
     const eventsStore = tx.objectStore('events');
     const settingsStore = tx.objectStore('settings');
@@ -727,6 +780,17 @@ export async function atomicRestoreDatabase(
       }
       for (const ev of events) {
         eventsStore.put(ev);
+      }
+
+      if (finance && typeof finance === 'object') {
+        for (const storeName of FINANCE_STORES) {
+          const st = tx.objectStore(storeName);
+          st.clear();
+          const list = Array.isArray(finance[storeName]) ? finance[storeName] : [];
+          for (const item of list) {
+            st.put(item);
+          }
+        }
       }
 
       settingsStore.put({

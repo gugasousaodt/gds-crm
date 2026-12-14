@@ -10,6 +10,7 @@ import {
 } from '../../domain/constants.js';
 import { getAvailableStagesForGroup } from '../../domain/contacts.js';
 import { addLocalDays, getLocalDateString, getNextMonday } from '../../domain/dates.js';
+import { buildInstallmentsForSale, createSaleRecord } from '../../domain/finance.js';
 import { getContactDisplayName, parseCurrencyInput } from '../../domain/formatters.js';
 import { useCrm } from '../../context/CrmContext.jsx';
 import { Button } from '../ui/Button.jsx';
@@ -320,7 +321,7 @@ export function RescheduleModal({ contact, open, onOpenChange, onSuccess }) {
 }
 
 export function CloseSaleModal({ contact, open, onOpenChange, onSuccess }) {
-  const { registerSale, customStages, contacts } = useCrm();
+  const { registerSale, customStages, contacts, finance, saveSaleWithReceivables } = useCrm();
   const [contractedService, setContractedService] = useState('');
   const [contractedValueText, setContractedValueText] = useState('');
   const [receivedValueText, setReceivedValueText] = useState('');
@@ -390,6 +391,68 @@ export function CloseSaleModal({ contact, open, onOpenChange, onSuccess }) {
         },
         contact.version
       );
+
+      // Espelha a venda no módulo Financeiro quando houver valor contratado e schema disponível
+      if (parsedContracted && parsedContracted > 0 && !finance.schemaMissing) {
+        try {
+          const nowIso = new Date().toISOString();
+          const matchedProduct = finance.products.find(
+            (p) => p.name.toLowerCase() === contractedService.trim().toLowerCase()
+          );
+          const saleRecord = createSaleRecord(
+            {
+              contactId: contact.id,
+              clientName: getContactDisplayName(contact),
+              productId: matchedProduct?.id || null,
+              productName: contractedService.trim() || 'Serviço contratado',
+              saleDate: closedDate || getLocalDateString(),
+              quantity: 1,
+              listPrice: parsedContracted,
+              totalValue: parsedContracted,
+              channel: contact.approachChannel || contact.leadOrigin || 'Prospecção ativa',
+              status: parsedReceived && parsedReceived > 0 ? 'Entrada recebida' : 'Fechada',
+              notes: note,
+            },
+            finance.sales,
+            nowIso
+          );
+          const hasPartialPayment =
+            parsedReceived && parsedReceived > 0 && parsedReceived < parsedContracted;
+          const receivables = hasPartialPayment
+            ? [
+                ...buildInstallmentsForSale({
+                  sale: { ...saleRecord, totalValue: parsedReceived },
+                  mode: 'integral',
+                  firstDueDate: saleRecord.saleDate,
+                  markFirstPaid: true,
+                  firstReceivedAmount: parsedReceived,
+                  nowIso,
+                }).map((r) => ({ ...r, installmentLabel: 'Entrada' })),
+                ...buildInstallmentsForSale({
+                  sale: {
+                    ...saleRecord,
+                    totalValue: Math.max(0, parsedContracted - parsedReceived),
+                  },
+                  mode: 'integral',
+                  firstDueDate: addLocalDays(saleRecord.saleDate, 15),
+                  markFirstPaid: false,
+                  nowIso,
+                }).map((r) => ({ ...r, installmentLabel: 'Saldo' })),
+              ]
+            : buildInstallmentsForSale({
+                sale: saleRecord,
+                mode: 'integral',
+                firstDueDate: saleRecord.saleDate,
+                markFirstPaid: Boolean(parsedReceived && parsedReceived >= parsedContracted),
+                firstReceivedAmount: parsedReceived || 0,
+                nowIso,
+              });
+          await saveSaleWithReceivables(saleRecord, receivables, { silentToast: true });
+        } catch {
+          // Não bloqueia o fechamento comercial se o espelho financeiro falhar
+        }
+      }
+
       onOpenChange(false);
       onSuccess?.(updated);
     } catch (err) {

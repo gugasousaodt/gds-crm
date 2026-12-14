@@ -16,6 +16,7 @@ import {
   Mail,
   MessageCircle,
   Pencil,
+  Plus,
   RotateCcw,
   Trash2,
   X,
@@ -52,6 +53,7 @@ import {
   DeleteContactModal,
   RescheduleModal,
 } from '../modals/ActionModals.jsx';
+import { SaleModal } from '../modals/FinanceModals.jsx';
 import { Button } from '../ui/Button.jsx';
 import { ComboInput } from '../ui/ComboInput.jsx';
 
@@ -161,6 +163,9 @@ export function ContactDrawer() {
     promoteContactsToProspection,
     reactivateContact,
     isConflictError,
+    finance,
+    saveSaleWithReceivables,
+    saveSale,
   } = useCrm();
 
   const [draft, setDraft] = useState(null);
@@ -205,6 +210,7 @@ export function ContactDrawer() {
   const [completeModalOpen, setCompleteModalOpen] = useState(false);
   const [rescheduleModalOpen, setRescheduleModalOpen] = useState(false);
   const [saleModalOpen, setSaleModalOpen] = useState(false);
+  const [upsellModalOpen, setUpsellModalOpen] = useState(false);
   const [closeModalOpen, setCloseModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
 
@@ -710,13 +716,23 @@ export function ContactDrawer() {
                 </Button>
               </>
             ) : selectedContact.group === WALLETS.CLIENTS ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => setCloseModalOpen(true)}
-              >
-                Encerrar
-              </Button>
+              <>
+                <Button
+                  size="sm"
+                  variant="accent"
+                  onClick={() => setUpsellModalOpen(true)}
+                >
+                  <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                  <span>Nova venda</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setCloseModalOpen(true)}
+                >
+                  Encerrar
+                </Button>
+              </>
             ) : (
               <Button size="sm" variant="secondary" onClick={handleReactivate}>
                 <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -1867,6 +1883,17 @@ export function ContactDrawer() {
         contact={selectedContact}
         open={deleteModalOpen}
         onOpenChange={setDeleteModalOpen}
+      />
+      <SaleModal
+        open={upsellModalOpen}
+        onOpenChange={setUpsellModalOpen}
+        prefillContact={selectedContact}
+        contacts={contacts}
+        products={finance.products}
+        productPrices={finance.productPrices}
+        existingSales={finance.sales}
+        onSaveSaleWithReceivables={saveSaleWithReceivables}
+        onSaveSale={saveSale}
       />
     </>
   );

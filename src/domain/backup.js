@@ -10,7 +10,7 @@ import { isValidLocalDate } from './dates.js';
 import { extractLegacyContactFields } from './formatters.js';
 
 export function createBackupPayload(
-  { contacts, events, customStages, preferences },
+  { contacts, events, customStages, preferences, finance },
   nowIso = new Date().toISOString()
 ) {
   return {
@@ -34,6 +34,18 @@ export function createBackupPayload(
         : [],
     },
     preferences: preferences && typeof preferences === 'object' ? preferences : {},
+    ...(finance && typeof finance === 'object'
+      ? {
+          finance: {
+            products: Array.isArray(finance.products) ? finance.products : [],
+            productPrices: Array.isArray(finance.productPrices) ? finance.productPrices : [],
+            monthlyGoals: Array.isArray(finance.monthlyGoals) ? finance.monthlyGoals : [],
+            sales: Array.isArray(finance.sales) ? finance.sales : [],
+            receivables: Array.isArray(finance.receivables) ? finance.receivables : [],
+            expenses: Array.isArray(finance.expenses) ? finance.expenses : [],
+          },
+        }
+      : {}),
   };
 }
 
@@ -319,6 +331,22 @@ function parseCurrentV2(parsed, nowIso) {
   const customStagesCount = Object.values(customStages).reduce((sum, arr) => sum + arr.length, 0);
   const legacyHistoryLinesCount = events.filter((e) => !e.dateProven).length;
 
+  const financeData =
+    parsed.finance && typeof parsed.finance === 'object'
+      ? {
+          products: Array.isArray(parsed.finance.products) ? parsed.finance.products : [],
+          productPrices: Array.isArray(parsed.finance.productPrices)
+            ? parsed.finance.productPrices
+            : [],
+          monthlyGoals: Array.isArray(parsed.finance.monthlyGoals)
+            ? parsed.finance.monthlyGoals
+            : [],
+          sales: Array.isArray(parsed.finance.sales) ? parsed.finance.sales : [],
+          receivables: Array.isArray(parsed.finance.receivables) ? parsed.finance.receivables : [],
+          expenses: Array.isArray(parsed.finance.expenses) ? parsed.finance.expenses : [],
+        }
+      : undefined;
+
   return {
     ok: true,
     formatVersion: 2,
@@ -327,6 +355,7 @@ function parseCurrentV2(parsed, nowIso) {
       eventsCount: events.length,
       customStagesCount,
       legacyHistoryLinesCount,
+      salesCount: financeData?.sales?.length || 0,
     },
     data: {
       contacts,
@@ -334,6 +363,7 @@ function parseCurrentV2(parsed, nowIso) {
       customStages,
       preferences:
         parsed.preferences && typeof parsed.preferences === 'object' ? parsed.preferences : {},
+      ...(financeData ? { finance: financeData } : {}),
     },
   };
 }

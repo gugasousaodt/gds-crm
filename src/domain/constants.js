@@ -158,7 +158,8 @@ export const NAV_ITEMS = {
   ],
   SECONDARY: [
     { id: 'indicadores', label: 'Indicadores', shortcut: '6' },
-    { id: 'backup', label: 'Backup', shortcut: '7' },
+    { id: 'financeiro', label: 'Financeiro', shortcut: '7' },
+    { id: 'backup', label: 'Backup', shortcut: '8' },
   ],
 };
 

@@ -13,6 +13,7 @@ import {
   LogOut,
   Menu,
   Plus,
+  Wallet,
   X,
 } from 'lucide-react';
 import { NAV_ITEMS, WALLETS } from '../../domain/constants.js';
@@ -28,6 +29,7 @@ const ICONS = {
   clientes: Briefcase,
   encerrados: Archive,
   indicadores: BarChart3,
+  financeiro: Wallet,
   backup: DatabaseBackup,
 };
 
@@ -38,6 +40,7 @@ const VIEW_BREADCRUMBS = {
   clientes: { group: 'Operação', label: 'Clientes' },
   encerrados: { group: 'Operação', label: 'Encerrados' },
   indicadores: { group: 'Gestão', label: 'Indicadores' },
+  financeiro: { group: 'Gestão', label: 'Financeiro' },
   backup: { group: 'Gestão', label: 'Backup' },
 };
 

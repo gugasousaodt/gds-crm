@@ -25,6 +25,7 @@ import {
   atomicRestoreDatabase,
   atomicUpdateEvent,
   DB_NAME,
+  putFinanceRecords,
   readAllState,
   saveSetting,
 } from './db.js';
@@ -279,5 +280,109 @@ export const crmRepository = {
     const nowIso = new Date().toISOString();
     await atomicRestoreDatabase(validatedData, nowIso, dbName);
     return readAllState(dbName);
+  },
+
+  // --- Módulo Financeiro e Comercial ---
+
+  async saveProduct(product, initialPrice = null, dbName = DB_NAME) {
+    const ops = [{ store: 'products', type: 'put', record: product }];
+    if (initialPrice) {
+      ops.push({ store: 'productPrices', type: 'put', record: initialPrice });
+    }
+    await putFinanceRecords(ops, dbName);
+    return { product, productPrice: initialPrice || null };
+  },
+
+  async deleteProduct(productId, dbName = DB_NAME) {
+    const state = await readAllState(dbName);
+    const ops = [{ store: 'products', type: 'delete', id: productId }];
+    for (const pr of state.finance.productPrices) {
+      if (pr.productId === productId) {
+        ops.push({ store: 'productPrices', type: 'delete', id: pr.id });
+      }
+    }
+    for (const g of state.finance.monthlyGoals) {
+      if (g.productId === productId) {
+        ops.push({ store: 'monthlyGoals', type: 'delete', id: g.id });
+      }
+    }
+    await putFinanceRecords(ops, dbName);
+    return { productId };
+  },
+
+  async saveProductPrice(priceRecord, updatedPreviousPrice = null, dbName = DB_NAME) {
+    const ops = [{ store: 'productPrices', type: 'put', record: priceRecord }];
+    if (updatedPreviousPrice) {
+      ops.push({ store: 'productPrices', type: 'put', record: updatedPreviousPrice });
+    }
+    await putFinanceRecords(ops, dbName);
+    return { productPrice: priceRecord, updatedPreviousPrice };
+  },
+
+  async deleteProductPrice(priceId, dbName = DB_NAME) {
+    await putFinanceRecords([{ store: 'productPrices', type: 'delete', id: priceId }], dbName);
+    return { priceId };
+  },
+
+  async saveMonthlyGoal(goal, dbName = DB_NAME) {
+    await putFinanceRecords([{ store: 'monthlyGoals', type: 'put', record: goal }], dbName);
+    return { goal };
+  },
+
+  async saveMonthlyGoalsBatch(goals = [], dbName = DB_NAME) {
+    const ops = goals.map((g) => ({ store: 'monthlyGoals', type: 'put', record: g }));
+    await putFinanceRecords(ops, dbName);
+    return { goals };
+  },
+
+  async deleteMonthlyGoal(goalId, dbName = DB_NAME) {
+    await putFinanceRecords([{ store: 'monthlyGoals', type: 'delete', id: goalId }], dbName);
+    return { goalId };
+  },
+
+  async saveSaleWithReceivables(sale, receivables = [], dbName = DB_NAME) {
+    const ops = [{ store: 'sales', type: 'put', record: sale }];
+    for (const rec of receivables) {
+      ops.push({ store: 'receivables', type: 'put', record: rec });
+    }
+    await putFinanceRecords(ops, dbName);
+    return { sale, receivables };
+  },
+
+  async saveSale(sale, dbName = DB_NAME) {
+    await putFinanceRecords([{ store: 'sales', type: 'put', record: sale }], dbName);
+    return { sale };
+  },
+
+  async deleteSale(saleId, dbName = DB_NAME) {
+    const state = await readAllState(dbName);
+    const ops = [{ store: 'sales', type: 'delete', id: saleId }];
+    for (const rec of state.finance.receivables) {
+      if (rec.saleId === saleId) {
+        ops.push({ store: 'receivables', type: 'delete', id: rec.id });
+      }
+    }
+    await putFinanceRecords(ops, dbName);
+    return { saleId };
+  },
+
+  async saveReceivable(receivable, dbName = DB_NAME) {
+    await putFinanceRecords([{ store: 'receivables', type: 'put', record: receivable }], dbName);
+    return { receivable };
+  },
+
+  async deleteReceivable(receivableId, dbName = DB_NAME) {
+    await putFinanceRecords([{ store: 'receivables', type: 'delete', id: receivableId }], dbName);
+    return { receivableId };
+  },
+
+  async saveExpense(expense, dbName = DB_NAME) {
+    await putFinanceRecords([{ store: 'expenses', type: 'put', record: expense }], dbName);
+    return { expense };
+  },
+
+  async deleteExpense(expenseId, dbName = DB_NAME) {
+    await putFinanceRecords([{ store: 'expenses', type: 'delete', id: expenseId }], dbName);
+    return { expenseId };
   },
 };

@@ -83,6 +83,212 @@ function rowToEvent(row) {
   };
 }
 
+function rowToProduct(row) {
+  return {
+    id: row.id,
+    code: row.code || '',
+    name: row.name || '',
+    category: row.category || 'Serviço digital',
+    active: row.active !== false,
+    referenceMargin: row.reference_margin !== null && row.reference_margin !== undefined ? Number(row.reference_margin) : 1,
+    notes: row.notes || '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function productToRow(p) {
+  return {
+    id: p.id,
+    code: p.code,
+    name: p.name,
+    category: p.category || 'Serviço digital',
+    active: p.active !== false,
+    reference_margin: p.referenceMargin ?? 1,
+    notes: p.notes || '',
+    created_at: p.createdAt,
+    updated_at: p.updatedAt,
+  };
+}
+
+function rowToProductPrice(row) {
+  return {
+    id: row.id,
+    productId: row.product_id,
+    startsOn: row.starts_on || '',
+    endsOn: row.ends_on || '',
+    listPrice: Number(row.list_price) || 0,
+    notes: row.notes || '',
+    createdAt: row.created_at,
+  };
+}
+
+function productPriceToRow(pr) {
+  return {
+    id: pr.id,
+    product_id: pr.productId,
+    starts_on: pr.startsOn,
+    ends_on: pr.endsOn || null,
+    list_price: Number(pr.listPrice) || 0,
+    notes: pr.notes || '',
+    created_at: pr.createdAt,
+  };
+}
+
+function rowToMonthlyGoal(row) {
+  return {
+    id: row.id,
+    monthKey: row.month_key,
+    productId: row.product_id,
+    targetQuantity: Number(row.target_quantity) || 0,
+    notes: row.notes || '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function monthlyGoalToRow(g) {
+  return {
+    id: g.id,
+    month_key: g.monthKey,
+    product_id: g.productId,
+    target_quantity: Number(g.targetQuantity) || 0,
+    notes: g.notes || '',
+    created_at: g.createdAt,
+    updated_at: g.updatedAt,
+  };
+}
+
+function rowToSale(row) {
+  return {
+    id: row.id,
+    code: row.code || '',
+    contactId: row.contact_id || null,
+    clientName: row.client_name || '',
+    productId: row.product_id || null,
+    productName: row.product_name || '',
+    saleDate: row.sale_date || '',
+    quantity: Number(row.quantity) || 1,
+    listPrice: Number(row.list_price) || 0,
+    discount: Number(row.discount) || 0,
+    surcharge: Number(row.surcharge) || 0,
+    totalValue: Number(row.total_value) || 0,
+    channel: row.channel || '',
+    status: row.status || 'Fechada',
+    expectedDeliveryDate: row.expected_delivery_date || '',
+    deliveredAt: row.delivered_at || '',
+    notes: row.notes || '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function saleToRow(s) {
+  return {
+    id: s.id,
+    code: s.code,
+    contact_id: s.contactId || null,
+    client_name: s.clientName || '',
+    product_id: s.productId || null,
+    product_name: s.productName || '',
+    sale_date: s.saleDate,
+    quantity: Number(s.quantity) || 1,
+    list_price: Number(s.listPrice) || 0,
+    discount: Number(s.discount) || 0,
+    surcharge: Number(s.surcharge) || 0,
+    total_value: Number(s.totalValue) || 0,
+    channel: s.channel || '',
+    status: s.status || 'Fechada',
+    expected_delivery_date: s.expectedDeliveryDate || null,
+    delivered_at: s.deliveredAt || null,
+    notes: s.notes || '',
+    created_at: s.createdAt,
+    updated_at: s.updatedAt,
+  };
+}
+
+function rowToReceivable(row) {
+  return {
+    id: row.id,
+    saleId: row.sale_id || null,
+    installmentLabel: row.installment_label || 'Integral',
+    dueDate: row.due_date || '',
+    expectedAmount: Number(row.expected_amount) || 0,
+    receivedDate: row.received_date || '',
+    receivedAmount: Number(row.received_amount) || 0,
+    cardFee: Number(row.card_fee) || 0,
+    paymentMethod: row.payment_method || 'PIX',
+    notes: row.notes || '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function receivableToRow(r) {
+  return {
+    id: r.id,
+    sale_id: r.saleId || null,
+    installment_label: r.installmentLabel || 'Integral',
+    due_date: r.dueDate,
+    expected_amount: Number(r.expectedAmount) || 0,
+    received_date: r.receivedDate || null,
+    received_amount: Number(r.receivedAmount) || 0,
+    card_fee: Number(r.cardFee) || 0,
+    payment_method: r.paymentMethod || 'PIX',
+    notes: r.notes || '',
+    created_at: r.createdAt,
+    updated_at: r.updatedAt,
+  };
+}
+
+function rowToExpense(row) {
+  return {
+    id: row.id,
+    expenseDate: row.expense_date || '',
+    dueDate: row.due_date || '',
+    category: row.category || 'Outros',
+    description: row.description || '',
+    expenseType: row.expense_type || 'Operacional fixa',
+    saleId: row.sale_id || null,
+    amount: Number(row.amount) || 0,
+    paidDate: row.paid_date || '',
+    paidAmount: Number(row.paid_amount) || 0,
+    notes: row.notes || '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function expenseToRow(e) {
+  return {
+    id: e.id,
+    expense_date: e.expenseDate,
+    due_date: e.dueDate || null,
+    category: e.category || 'Outros',
+    description: e.description || '',
+    expense_type: e.expenseType || 'Operacional fixa',
+    sale_id: e.saleId || null,
+    amount: Number(e.amount) || 0,
+    paid_date: e.paidDate || null,
+    paid_amount: Number(e.paidAmount) || 0,
+    notes: e.notes || '',
+    created_at: e.createdAt,
+    updated_at: e.updatedAt,
+  };
+}
+
+function isMissingTableError(error) {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '');
+  return (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    msg.includes('Could not find the table') ||
+    msg.includes('does not exist')
+  );
+}
+
 function requireClient() {
   if (!supabase) {
     throw new Error('Cliente Supabase não configurado.');
@@ -195,15 +401,45 @@ async function saveAtomicMutation({ contactId, expectedVersion, buildMutation })
 export const supabaseRepository = {
   async loadAll() {
     const client = requireClient();
-    const [contactsRes, eventsRes, settingsRes] = await Promise.all([
+    const [
+      contactsRes,
+      eventsRes,
+      settingsRes,
+      productsRes,
+      pricesRes,
+      goalsRes,
+      salesRes,
+      receivablesRes,
+      expensesRes,
+    ] = await Promise.all([
       client.from('crm_contacts').select('*').order('updated_at', { ascending: false }),
       client.from('crm_events').select('*').order('created_at', { ascending: false }),
       client.from('crm_user_settings').select('*').maybeSingle(),
+      client.from('crm_products').select('*').order('code', { ascending: true }),
+      client.from('crm_product_prices').select('*').order('starts_on', { ascending: false }),
+      client.from('crm_monthly_goals').select('*').order('month_key', { ascending: false }),
+      client.from('crm_sales').select('*').order('sale_date', { ascending: false }),
+      client.from('crm_receivables').select('*').order('due_date', { ascending: true }),
+      client.from('crm_expenses').select('*').order('expense_date', { ascending: false }),
     ]);
 
     if (contactsRes.error) throw new Error(contactsRes.error.message);
     if (eventsRes.error) throw new Error(eventsRes.error.message);
     if (settingsRes.error) throw new Error(settingsRes.error.message);
+
+    const financeErrors = [
+      productsRes.error,
+      pricesRes.error,
+      goalsRes.error,
+      salesRes.error,
+      receivablesRes.error,
+      expensesRes.error,
+    ].filter(Boolean);
+
+    const financeSchemaMissing = financeErrors.some(isMissingTableError);
+    if (financeErrors.length > 0 && !financeSchemaMissing) {
+      throw new Error(financeErrors[0].message);
+    }
 
     return {
       contacts: (contactsRes.data || []).map(rowToContact),
@@ -214,6 +450,25 @@ export const supabaseRepository = {
       },
       preferences: settingsRes.data?.preferences || {},
       meta: settingsRes.data?.meta || { lastBackupAt: null },
+      finance: financeSchemaMissing
+        ? {
+            products: [],
+            productPrices: [],
+            monthlyGoals: [],
+            sales: [],
+            receivables: [],
+            expenses: [],
+            schemaMissing: true,
+          }
+        : {
+            products: (productsRes.data || []).map(rowToProduct),
+            productPrices: (pricesRes.data || []).map(rowToProductPrice),
+            monthlyGoals: (goalsRes.data || []).map(rowToMonthlyGoal),
+            sales: (salesRes.data || []).map(rowToSale),
+            receivables: (receivablesRes.data || []).map(rowToReceivable),
+            expenses: (expensesRes.data || []).map(rowToExpense),
+            schemaMissing: false,
+          },
     };
   },
 
@@ -649,7 +904,167 @@ export const supabaseRepository = {
       p_preferences: validatedData.preferences || {},
     });
     if (error) handleRpcError(error);
+
+    if (validatedData.finance && typeof validatedData.finance === 'object') {
+      const fin = validatedData.finance;
+      if (Array.isArray(fin.products) && fin.products.length > 0) {
+        await client.from('crm_products').upsert(fin.products.map(productToRow));
+      }
+      if (Array.isArray(fin.productPrices) && fin.productPrices.length > 0) {
+        await client.from('crm_product_prices').upsert(fin.productPrices.map(productPriceToRow));
+      }
+      if (Array.isArray(fin.monthlyGoals) && fin.monthlyGoals.length > 0) {
+        await client.from('crm_monthly_goals').upsert(fin.monthlyGoals.map(monthlyGoalToRow));
+      }
+      if (Array.isArray(fin.sales) && fin.sales.length > 0) {
+        await client.from('crm_sales').upsert(fin.sales.map(saleToRow));
+      }
+      if (Array.isArray(fin.receivables) && fin.receivables.length > 0) {
+        await client.from('crm_receivables').upsert(fin.receivables.map(receivableToRow));
+      }
+      if (Array.isArray(fin.expenses) && fin.expenses.length > 0) {
+        await client.from('crm_expenses').upsert(fin.expenses.map(expenseToRow));
+      }
+    }
+
     broadcastRemoteChange({ type: 'database_restored' });
     return this.loadAll();
+  },
+
+  // --- Módulo Financeiro e Comercial ---
+
+  async saveProduct(product, initialPrice = null) {
+    const client = requireClient();
+    const { error: prodErr } = await client.from('crm_products').upsert(productToRow(product));
+    if (prodErr) throw new Error(prodErr.message);
+
+    if (initialPrice) {
+      const { error: priceErr } = await client
+        .from('crm_product_prices')
+        .upsert(productPriceToRow(initialPrice));
+      if (priceErr) throw new Error(priceErr.message);
+    }
+
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { product, productPrice: initialPrice || null };
+  },
+
+  async deleteProduct(productId) {
+    const client = requireClient();
+    const { error } = await client.from('crm_products').delete().eq('id', productId);
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { productId };
+  },
+
+  async saveProductPrice(priceRecord, updatedPreviousPrice = null) {
+    const client = requireClient();
+    const rows = [productPriceToRow(priceRecord)];
+    if (updatedPreviousPrice) rows.push(productPriceToRow(updatedPreviousPrice));
+    const { error } = await client.from('crm_product_prices').upsert(rows);
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { productPrice: priceRecord, updatedPreviousPrice };
+  },
+
+  async deleteProductPrice(priceId) {
+    const client = requireClient();
+    const { error } = await client.from('crm_product_prices').delete().eq('id', priceId);
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { priceId };
+  },
+
+  async saveMonthlyGoal(goal) {
+    const client = requireClient();
+    const { error } = await client
+      .from('crm_monthly_goals')
+      .upsert(monthlyGoalToRow(goal), { onConflict: 'user_id,month_key,product_id' });
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { goal };
+  },
+
+  async saveMonthlyGoalsBatch(goals = []) {
+    if (!goals.length) return { goals: [] };
+    const client = requireClient();
+    const { error } = await client
+      .from('crm_monthly_goals')
+      .upsert(goals.map(monthlyGoalToRow), { onConflict: 'user_id,month_key,product_id' });
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { goals };
+  },
+
+  async deleteMonthlyGoal(goalId) {
+    const client = requireClient();
+    const { error } = await client.from('crm_monthly_goals').delete().eq('id', goalId);
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { goalId };
+  },
+
+  async saveSaleWithReceivables(sale, receivables = []) {
+    const client = requireClient();
+    const { error: saleErr } = await client.from('crm_sales').upsert(saleToRow(sale));
+    if (saleErr) throw new Error(saleErr.message);
+
+    if (receivables.length > 0) {
+      const { error: recErr } = await client
+        .from('crm_receivables')
+        .upsert(receivables.map(receivableToRow));
+      if (recErr) throw new Error(recErr.message);
+    }
+
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { sale, receivables };
+  },
+
+  async saveSale(sale) {
+    const client = requireClient();
+    const { error } = await client.from('crm_sales').upsert(saleToRow(sale));
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { sale };
+  },
+
+  async deleteSale(saleId) {
+    const client = requireClient();
+    const { error } = await client.from('crm_sales').delete().eq('id', saleId);
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { saleId };
+  },
+
+  async saveReceivable(receivable) {
+    const client = requireClient();
+    const { error } = await client.from('crm_receivables').upsert(receivableToRow(receivable));
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { receivable };
+  },
+
+  async deleteReceivable(receivableId) {
+    const client = requireClient();
+    const { error } = await client.from('crm_receivables').delete().eq('id', receivableId);
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { receivableId };
+  },
+
+  async saveExpense(expense) {
+    const client = requireClient();
+    const { error } = await client.from('crm_expenses').upsert(expenseToRow(expense));
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { expense };
+  },
+
+  async deleteExpense(expenseId) {
+    const client = requireClient();
+    const { error } = await client.from('crm_expenses').delete().eq('id', expenseId);
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { expenseId };
   },
 };
