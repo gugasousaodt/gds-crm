@@ -20,6 +20,7 @@ import { addLocalDays, getLocalDateString } from '../../domain/dates.js';
 import { formatBRL, getContactDisplayName, parseCurrencyInput } from '../../domain/formatters.js';
 import { ModalDialog } from '../ui/Dialog.jsx';
 import { Button } from '../ui/Button.jsx';
+import { ComboInput } from '../ui/ComboInput.jsx';
 
 const inputClass =
   'w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 py-2 text-[14px] text-brand-black focus:border-brand-accent focus:outline-none';
@@ -375,18 +376,12 @@ export function SaleModal({
           </div>
           <div>
             <label className={labelClass}>Canal</label>
-            <input
-              type="text"
-              list="finance-sale-channels"
-              className={inputClass}
+            <ComboInput
               value={channel}
-              onChange={(e) => setChannel(e.target.value)}
+              onChange={setChannel}
+              options={SUGGESTED_SALE_CHANNELS}
+              placeholder="Selecione ou digite"
             />
-            <datalist id="finance-sale-channels">
-              {SUGGESTED_SALE_CHANNELS.map((ch) => (
-                <option key={ch} value={ch} />
-              ))}
-            </datalist>
           </div>
           <div>
             <label className={labelClass}>Status</label>
@@ -916,18 +911,12 @@ export function ExpenseModal({
           </div>
           <div>
             <label className={labelClass}>Categoria</label>
-            <input
-              type="text"
-              list="finance-expense-categories"
-              className={inputClass}
+            <ComboInput
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              onChange={setCategory}
+              options={SUGGESTED_EXPENSE_CATEGORIES}
+              placeholder="Selecione ou digite"
             />
-            <datalist id="finance-expense-categories">
-              {SUGGESTED_EXPENSE_CATEGORIES.map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
           </div>
         </div>
 
@@ -1166,18 +1155,12 @@ export function ProductModal({
           </div>
           <div>
             <label className={labelClass}>Categoria</label>
-            <input
-              type="text"
-              list="finance-product-categories"
-              className={inputClass}
+            <ComboInput
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              onChange={setCategory}
+              options={SUGGESTED_PRODUCT_CATEGORIES}
+              placeholder="Selecione ou digite"
             />
-            <datalist id="finance-product-categories">
-              {SUGGESTED_PRODUCT_CATEGORIES.map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
           </div>
         </div>
 
