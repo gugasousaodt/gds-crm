@@ -1453,16 +1453,20 @@ export function GoalModal({
   products = [],
   productPrices = [],
   onSave,
+  onDeleteGoal,
 }) {
   const [productId, setProductId] = useState('');
   const [targetQuantity, setTargetQuantity] = useState('1');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setError('');
+    setConfirmDelete(false);
     if (editingGoal) {
       setProductId(editingGoal.productId);
       setTargetQuantity(String(editingGoal.targetQuantity));
@@ -1511,6 +1515,23 @@ export function GoalModal({
       setError(err?.message || 'Não foi possível salvar a meta.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!editingGoal || !onDeleteGoal) return;
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    setDeleting(true);
+    try {
+      await onDeleteGoal(editingGoal.id);
+      onOpenChange(false);
+    } catch (err) {
+      setError(err?.message || 'Não foi possível excluir a meta.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -1585,13 +1606,37 @@ export function GoalModal({
           />
         </div>
 
-        <div className="flex justify-end gap-2 pt-2 border-t border-brand-stone">
-          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-            Cancelar
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? 'Salvando...' : 'Salvar meta'}
-          </Button>
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-brand-stone">
+          {editingGoal && onDeleteGoal ? (
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleting}
+              className={`inline-flex items-center gap-1.5 rounded-[6px] px-2.5 py-1.5 text-[12px] font-medium cursor-pointer transition-colors ${
+                confirmDelete
+                  ? 'bg-status-error text-brand-white'
+                  : 'text-status-error hover:bg-[#FCECEB]'
+              }`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {deleting
+                ? 'Excluindo...'
+                : confirmDelete
+                  ? 'Confirmar exclusão'
+                  : 'Excluir meta'}
+            </button>
+          ) : (
+            <span />
+          )}
+
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Salvando...' : 'Salvar meta'}
+            </Button>
+          </div>
         </div>
       </form>
     </ModalDialog>

@@ -1275,25 +1275,18 @@ export function FinanceView() {
                           </span>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center shrink-0">
                         <button
                           type="button"
                           onClick={() => {
                             setEditingGoal(goal);
                             setGoalModalOpen(true);
                           }}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-brand-graphite hover:bg-brand-ivory cursor-pointer"
-                          title="Editar meta"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand-stone px-2.5 text-[12px] font-medium text-brand-black hover:bg-brand-ivory cursor-pointer"
+                          title="Editar ou excluir meta"
                         >
                           <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => deleteMonthlyGoal(goal.id)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-brand-muted hover:bg-[#FCECEB] hover:text-status-error cursor-pointer"
-                          title="Excluir meta"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          Editar
                         </button>
                       </div>
                     </li>
@@ -1471,6 +1464,7 @@ export function FinanceView() {
         products={finance.products}
         productPrices={finance.productPrices}
         onSave={saveMonthlyGoal}
+        onDeleteGoal={deleteMonthlyGoal}
       />
     </div>
   );
