@@ -1,7 +1,7 @@
 import { DEFAULT_STAGES, WALLETS } from '../domain/constants.js';
 
 export const DB_NAME = 'gds_crm_db';
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 const SYNC_CHANNEL_NAME = 'gds_crm_sync';
 export const FINANCE_STORES = [
   'products',
@@ -10,6 +10,7 @@ export const FINANCE_STORES = [
   'sales',
   'receivables',
   'expenses',
+  'recurrences',
 ];
 
 const TAB_ID =
@@ -174,6 +175,7 @@ export async function readAllState(dbName = DB_NAME) {
     sales,
     receivables,
     expenses,
+    recurrences,
   ] = await Promise.all(storeNames.map((name) => reqToPromise(tx.objectStore(name).getAll())));
 
   const settingsMap = new Map(settingsRows.map((row) => [row.key, row.value]));
@@ -197,6 +199,7 @@ export async function readAllState(dbName = DB_NAME) {
       sales: sales || [],
       receivables: receivables || [],
       expenses: expenses || [],
+      recurrences: recurrences || [],
       schemaMissing: false,
     },
   };

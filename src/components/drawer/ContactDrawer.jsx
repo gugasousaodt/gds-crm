@@ -313,6 +313,18 @@ export function ContactDrawer() {
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }, [contacts]);
 
+  const activeClientRecurrences = useMemo(() => {
+    if (!selectedContact) return [];
+    return (finance.recurrences || []).filter(
+      (r) => r.contactId === selectedContact.id && r.status === 'Ativa'
+    );
+  }, [finance.recurrences, selectedContact]);
+
+  const activeClientMrr = useMemo(
+    () => activeClientRecurrences.reduce((sum, r) => sum + (Number(r.monthlyValue) || 0), 0),
+    [activeClientRecurrences]
+  );
+
   if (!selectedContact || !draft) return null;
 
   const displayName = getContactDisplayName(selectedContact);
@@ -627,6 +639,11 @@ export function ContactDrawer() {
                         {selectedContact.niche}
                       </span>
                     </>
+                  ) : null}
+                  {activeClientRecurrences.length > 0 ? (
+                    <span className="inline-flex items-center rounded-[4px] border border-[#C5E3D1] bg-[#E8F4ED] px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-[#1D6A40]">
+                      Recorrente · {formatBRL(activeClientMrr)}/mês
+                    </span>
                   ) : null}
                 </div>
                 <h2 className="mt-1 font-heading text-[20px] font-extrabold leading-tight tracking-[-0.025em] text-brand-black break-words">

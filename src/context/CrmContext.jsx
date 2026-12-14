@@ -56,6 +56,7 @@ export function CrmProvider({
     sales: [],
     receivables: [],
     expenses: [],
+    recurrences: [],
     schemaMissing: false,
   });
   const [financeSubTab, setFinanceSubTab] = useState('painel');
@@ -694,6 +695,53 @@ export function CrmProvider({
     [repo, showToast]
   );
 
+  const saveRecurrence = useCallback(
+    async (recurrence) => {
+      const res = await repo.saveRecurrence(recurrence);
+      setFinance((prev) => ({
+        ...prev,
+        recurrences: prev.recurrences.some((r) => r.id === res.recurrence.id)
+          ? prev.recurrences.map((r) => (r.id === res.recurrence.id ? res.recurrence : r))
+          : [res.recurrence, ...prev.recurrences],
+      }));
+      showToast('Recorrência salva.', 'success');
+      return res.recurrence;
+    },
+    [repo, showToast]
+  );
+
+  const deleteRecurrence = useCallback(
+    async (recurrenceId) => {
+      await repo.deleteRecurrence(recurrenceId);
+      setFinance((prev) => ({
+        ...prev,
+        recurrences: prev.recurrences.filter((r) => r.id !== recurrenceId),
+      }));
+      showToast('Recorrência removida.', 'success');
+    },
+    [repo, showToast]
+  );
+
+  const saveReceivablesBatch = useCallback(
+    async (receivables, label = '') => {
+      const res = await repo.saveReceivablesBatch(receivables);
+      setFinance((prev) => ({
+        ...prev,
+        receivables: [
+          ...res.receivables,
+          ...prev.receivables.filter((r) => !res.receivables.some((nr) => nr.id === r.id)),
+        ],
+      }));
+      showToast(
+        label ||
+          `${res.receivables.length} ${res.receivables.length === 1 ? 'mensalidade gerada' : 'mensalidades geradas'} em Recebimentos.`,
+        'success'
+      );
+      return res.receivables;
+    },
+    [repo, showToast]
+  );
+
   const value = useMemo(
     () => ({
       storageMode,
@@ -762,6 +810,9 @@ export function CrmProvider({
       deleteReceivable,
       saveExpense,
       deleteExpense,
+      saveRecurrence,
+      deleteRecurrence,
+      saveReceivablesBatch,
       isConflictError: (err) => err instanceof ConflictError || err?.code === 'CONFLICT',
     }),
     [
@@ -828,6 +879,9 @@ export function CrmProvider({
       deleteReceivable,
       saveExpense,
       deleteExpense,
+      saveRecurrence,
+      deleteRecurrence,
+      saveReceivablesBatch,
     ]
   );
 

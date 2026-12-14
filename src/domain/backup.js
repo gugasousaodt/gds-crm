@@ -43,6 +43,7 @@ export function createBackupPayload(
             sales: Array.isArray(finance.sales) ? finance.sales : [],
             receivables: Array.isArray(finance.receivables) ? finance.receivables : [],
             expenses: Array.isArray(finance.expenses) ? finance.expenses : [],
+            recurrences: Array.isArray(finance.recurrences) ? finance.recurrences : [],
           },
         }
       : {}),
@@ -344,6 +345,7 @@ function parseCurrentV2(parsed, nowIso) {
           sales: Array.isArray(parsed.finance.sales) ? parsed.finance.sales : [],
           receivables: Array.isArray(parsed.finance.receivables) ? parsed.finance.receivables : [],
           expenses: Array.isArray(parsed.finance.expenses) ? parsed.finance.expenses : [],
+          recurrences: Array.isArray(parsed.finance.recurrences) ? parsed.finance.recurrences : [],
         }
       : undefined;
 

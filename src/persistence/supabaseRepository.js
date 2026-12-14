@@ -211,6 +211,8 @@ function rowToReceivable(row) {
   return {
     id: row.id,
     saleId: row.sale_id || null,
+    recurrenceId: row.recurrence_id || null,
+    competenceMonth: row.competence_month || '',
     installmentLabel: row.installment_label || 'Integral',
     dueDate: row.due_date || '',
     expectedAmount: Number(row.expected_amount) || 0,
@@ -228,6 +230,8 @@ function receivableToRow(r) {
   return {
     id: r.id,
     sale_id: r.saleId || null,
+    recurrence_id: r.recurrenceId || null,
+    competence_month: r.competenceMonth || null,
     installment_label: r.installmentLabel || 'Integral',
     due_date: r.dueDate,
     expected_amount: Number(r.expectedAmount) || 0,
@@ -235,6 +239,44 @@ function receivableToRow(r) {
     received_amount: Number(r.receivedAmount) || 0,
     card_fee: Number(r.cardFee) || 0,
     payment_method: r.paymentMethod || 'PIX',
+    notes: r.notes || '',
+    created_at: r.createdAt,
+    updated_at: r.updatedAt,
+  };
+}
+
+function rowToRecurrence(row) {
+  return {
+    id: row.id,
+    contactId: row.contact_id || null,
+    clientName: row.client_name || '',
+    productId: row.product_id || null,
+    productName: row.product_name || '',
+    monthlyValue: Number(row.monthly_value) || 0,
+    billingDay: Number(row.billing_day) || 10,
+    paymentMethod: row.payment_method || 'PIX',
+    startsOn: row.starts_on || '',
+    endsOn: row.ends_on || '',
+    status: row.status || 'Ativa',
+    notes: row.notes || '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function recurrenceToRow(r) {
+  return {
+    id: r.id,
+    contact_id: r.contactId || null,
+    client_name: r.clientName || '',
+    product_id: r.productId || null,
+    product_name: r.productName || '',
+    monthly_value: Number(r.monthlyValue) || 0,
+    billing_day: Number(r.billingDay) || 10,
+    payment_method: r.paymentMethod || 'PIX',
+    starts_on: r.startsOn,
+    ends_on: r.endsOn || null,
+    status: r.status || 'Ativa',
     notes: r.notes || '',
     created_at: r.createdAt,
     updated_at: r.updatedAt,
@@ -411,6 +453,7 @@ export const supabaseRepository = {
       salesRes,
       receivablesRes,
       expensesRes,
+      recurrencesRes,
     ] = await Promise.all([
       client.from('crm_contacts').select('*').order('updated_at', { ascending: false }),
       client.from('crm_events').select('*').order('created_at', { ascending: false }),
@@ -421,6 +464,7 @@ export const supabaseRepository = {
       client.from('crm_sales').select('*').order('sale_date', { ascending: false }),
       client.from('crm_receivables').select('*').order('due_date', { ascending: true }),
       client.from('crm_expenses').select('*').order('expense_date', { ascending: false }),
+      client.from('crm_recurrences').select('*').order('created_at', { ascending: false }),
     ]);
 
     if (contactsRes.error) throw new Error(contactsRes.error.message);
@@ -441,6 +485,11 @@ export const supabaseRepository = {
       throw new Error(financeErrors[0].message);
     }
 
+    const recurrencesMissing = isMissingTableError(recurrencesRes.error);
+    if (recurrencesRes.error && !recurrencesMissing) {
+      throw new Error(recurrencesRes.error.message);
+    }
+
     return {
       contacts: (contactsRes.data || []).map(rowToContact),
       events: (eventsRes.data || []).map(rowToEvent),
@@ -458,6 +507,7 @@ export const supabaseRepository = {
             sales: [],
             receivables: [],
             expenses: [],
+            recurrences: [],
             schemaMissing: true,
           }
         : {
@@ -467,6 +517,7 @@ export const supabaseRepository = {
             sales: (salesRes.data || []).map(rowToSale),
             receivables: (receivablesRes.data || []).map(rowToReceivable),
             expenses: (expensesRes.data || []).map(rowToExpense),
+            recurrences: recurrencesMissing ? [] : (recurrencesRes.data || []).map(rowToRecurrence),
             schemaMissing: false,
           },
     };
@@ -925,6 +976,9 @@ export const supabaseRepository = {
       if (Array.isArray(fin.expenses) && fin.expenses.length > 0) {
         await client.from('crm_expenses').upsert(fin.expenses.map(expenseToRow));
       }
+      if (Array.isArray(fin.recurrences) && fin.recurrences.length > 0) {
+        await client.from('crm_recurrences').upsert(fin.recurrences.map(recurrenceToRow));
+      }
     }
 
     broadcastRemoteChange({ type: 'database_restored' });
@@ -1066,5 +1120,32 @@ export const supabaseRepository = {
     if (error) throw new Error(error.message);
     broadcastRemoteChange({ type: 'finance_updated' });
     return { expenseId };
+  },
+
+  async saveRecurrence(recurrence) {
+    const client = requireClient();
+    const { error } = await client.from('crm_recurrences').upsert(recurrenceToRow(recurrence));
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { recurrence };
+  },
+
+  async deleteRecurrence(recurrenceId) {
+    const client = requireClient();
+    const { error } = await client.from('crm_recurrences').delete().eq('id', recurrenceId);
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { recurrenceId };
+  },
+
+  async saveReceivablesBatch(receivables = []) {
+    if (!receivables.length) return { receivables: [] };
+    const client = requireClient();
+    const { error } = await client
+      .from('crm_receivables')
+      .upsert(receivables.map(receivableToRow));
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'finance_updated' });
+    return { receivables };
   },
 };

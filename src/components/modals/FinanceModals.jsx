@@ -7,11 +7,13 @@ import {
   createProductPriceRecord,
   createProductRecord,
   createReceivableRecord,
+  createRecurrenceRecord,
   createSaleRecord,
   EXPENSE_TYPES,
   getEffectiveProductPrice,
   getEffectiveProductPriceForMonth,
   PAYMENT_METHODS,
+  RECURRENCE_STATUSES,
   roundMoney,
   SALE_STATUSES,
   SUGGESTED_EXPENSE_CATEGORIES,
@@ -1770,6 +1772,349 @@ export function GoalModal({
             </Button>
             <Button type="submit" disabled={saving}>
               {saving ? 'Salvando...' : 'Salvar meta'}
+            </Button>
+          </div>
+        </div>
+      </form>
+    </ModalDialog>
+  );
+}
+
+export function RecurrenceModal({
+  open,
+  onOpenChange,
+  editingRecurrence = null,
+  contacts = [],
+  products = [],
+  productPrices = [],
+  onSave,
+  onDeleteRecurrence,
+}) {
+  const isEditing = Boolean(editingRecurrence);
+  const today = getLocalDateString();
+
+  const [contactId, setContactId] = useState('');
+  const [clientName, setClientName] = useState('');
+  const [productId, setProductId] = useState('');
+  const [productName, setProductName] = useState('');
+  const [monthlyValueInput, setMonthlyValueInput] = useState('');
+  const [billingDay, setBillingDay] = useState('10');
+  const [paymentMethod, setPaymentMethod] = useState('PIX');
+  const [startsOn, setStartsOn] = useState(today);
+  const [endsOn, setEndsOn] = useState('');
+  const [status, setStatus] = useState('Ativa');
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState('');
+
+  const activeProducts = useMemo(
+    () => products.filter((p) => p.active || p.id === productId),
+    [products, productId]
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    setError('');
+    setConfirmDelete(false);
+    if (editingRecurrence) {
+      setContactId(editingRecurrence.contactId || '');
+      setClientName(editingRecurrence.clientName || '');
+      setProductId(editingRecurrence.productId || '');
+      setProductName(editingRecurrence.productName || '');
+      setMonthlyValueInput(String(editingRecurrence.monthlyValue ?? ''));
+      setBillingDay(String(editingRecurrence.billingDay ?? 10));
+      setPaymentMethod(editingRecurrence.paymentMethod || 'PIX');
+      setStartsOn(editingRecurrence.startsOn || today);
+      setEndsOn(editingRecurrence.endsOn || '');
+      setStatus(editingRecurrence.status || 'Ativa');
+      setNotes(editingRecurrence.notes || '');
+      return;
+    }
+
+    setContactId('');
+    setClientName('');
+    setProductId('');
+    setProductName('');
+    setMonthlyValueInput('');
+    setBillingDay('10');
+    setPaymentMethod('PIX');
+    setStartsOn(today);
+    setEndsOn('');
+    setStatus('Ativa');
+    setNotes('');
+  }, [open, editingRecurrence, today]);
+
+  const handleSelectContact = (nextId) => {
+    setContactId(nextId);
+    const found = contacts.find((c) => c.id === nextId);
+    if (found) setClientName(getContactDisplayName(found));
+  };
+
+  const handleSelectProduct = (nextId) => {
+    setProductId(nextId);
+    const found = products.find((p) => p.id === nextId);
+    if (found) {
+      setProductName(found.name);
+      const eff = getEffectiveProductPrice(productPrices, found.id, startsOn || today);
+      if (eff) setMonthlyValueInput(String(eff.listPrice));
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    const value = parseCurrencyInput(monthlyValueInput);
+    if (!clientName.trim()) {
+      setError('Informe o nome do cliente.');
+      return;
+    }
+    if (!productName.trim()) {
+      setError('Informe ou selecione o serviço recorrente.');
+      return;
+    }
+    if (!value || value <= 0) {
+      setError('Informe um valor mensal válido.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const record = createRecurrenceRecord(
+        {
+          ...(editingRecurrence || {}),
+          contactId: contactId || null,
+          clientName,
+          productId: productId || null,
+          productName,
+          monthlyValue: value,
+          billingDay: Number(billingDay) || 10,
+          paymentMethod,
+          startsOn,
+          endsOn,
+          status,
+          notes,
+          updatedAt: nowIso,
+        },
+        nowIso
+      );
+      await onSave(record);
+      onOpenChange(false);
+    } catch (err) {
+      setError(err?.message || 'Não foi possível salvar a recorrência.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!editingRecurrence || !onDeleteRecurrence) return;
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    setDeleting(true);
+    try {
+      await onDeleteRecurrence(editingRecurrence.id);
+      onOpenChange(false);
+    } catch (err) {
+      setError(err?.message || 'Não foi possível excluir a recorrência.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <ModalDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={isEditing ? 'Editar recorrência' : 'Nova recorrência'}
+      description="Contratos recorrentes geram mensalidades em Recebimentos sem duplicar novas vendas."
+      maxWidthClass="max-w-[560px]"
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error ? (
+          <div className="rounded-[6px] border border-[#E6B8B4] bg-[#FCECEB] px-3 py-2 text-[13px] text-status-error">
+            {error}
+          </div>
+        ) : null}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className={labelClass}>Vincular a contato do CRM (opcional)</label>
+            <select
+              className={inputClass}
+              value={contactId}
+              onChange={(e) => handleSelectContact(e.target.value)}
+            >
+              <option value="">Cliente avulso (sem vínculo)</option>
+              {contacts.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {getContactDisplayName(c)} ({c.group})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelClass}>Nome do cliente *</label>
+            <input
+              type="text"
+              className={inputClass}
+              value={clientName}
+              onChange={(e) => setClientName(e.target.value)}
+              placeholder="Ex.: Letícia Trevisan"
+              required
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className={labelClass}>Serviço do catálogo</label>
+            <select
+              className={inputClass}
+              value={productId}
+              onChange={(e) => handleSelectProduct(e.target.value)}
+            >
+              <option value="">Personalizado (digitar abaixo)</option>
+              {activeProducts.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelClass}>Nome do serviço *</label>
+            <input
+              type="text"
+              className={inputClass}
+              value={productName}
+              onChange={(e) => setProductName(e.target.value)}
+              placeholder="Ex.: Gestão Instagram"
+              required
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div>
+            <label className={labelClass}>Valor mensal (R$) *</label>
+            <input
+              type="text"
+              className={inputClass}
+              value={monthlyValueInput}
+              onChange={(e) => setMonthlyValueInput(e.target.value)}
+              placeholder="600,00"
+              required
+            />
+          </div>
+          <div>
+            <label className={labelClass}>Dia vencimento</label>
+            <input
+              type="number"
+              min="1"
+              max="31"
+              className={inputClass}
+              value={billingDay}
+              onChange={(e) => setBillingDay(e.target.value)}
+              required
+            />
+          </div>
+          <div>
+            <label className={labelClass}>Forma</label>
+            <select
+              className={inputClass}
+              value={paymentMethod}
+              onChange={(e) => setPaymentMethod(e.target.value)}
+            >
+              {PAYMENT_METHODS.map((pm) => (
+                <option key={pm} value={pm}>
+                  {pm}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelClass}>Status</label>
+            <select
+              className={inputClass}
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+            >
+              {RECURRENCE_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className={labelClass}>Início do contrato *</label>
+            <input
+              type="date"
+              className={inputClass}
+              value={startsOn}
+              onChange={(e) => setStartsOn(e.target.value)}
+              required
+            />
+          </div>
+          <div>
+            <label className={labelClass}>Término (opcional)</label>
+            <input
+              type="date"
+              className={inputClass}
+              value={endsOn}
+              onChange={(e) => setEndsOn(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className={labelClass}>Observações</label>
+          <input
+            type="text"
+            className={inputClass}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Ex.: Reajuste combinado em janeiro"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-brand-stone">
+          {isEditing && onDeleteRecurrence ? (
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleting}
+              className={`inline-flex items-center gap-1.5 rounded-[6px] px-2.5 py-1.5 text-[12px] font-medium cursor-pointer transition-colors ${
+                confirmDelete
+                  ? 'bg-status-error text-brand-white'
+                  : 'text-status-error hover:bg-[#FCECEB]'
+              }`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {deleting
+                ? 'Excluindo...'
+                : confirmDelete
+                  ? 'Confirmar exclusão'
+                  : 'Excluir recorrência'}
+            </button>
+          ) : (
+            <span />
+          )}
+
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Salvando...' : 'Salvar recorrência'}
             </Button>
           </div>
         </div>

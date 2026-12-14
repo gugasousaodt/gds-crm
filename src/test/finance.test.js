@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildInstallmentsForSale,
+  computeActiveMrrSummary,
   computeAnnualSummary,
   computeExpenseMetrics,
   computeMonthlyDashboard,
@@ -12,8 +13,10 @@ import {
   createProductPriceRecord,
   createProductRecord,
   createReceivableRecord,
+  createRecurrenceRecord,
   createSaleRecord,
   getEffectiveProductPrice,
+  getMissingRecurrenceReceivablesForMonth,
   getOverdueReceivablesSummary,
 } from '../domain/finance.js';
 
@@ -294,5 +297,70 @@ describe('Domínio Financeiro e Comercial', () => {
     });
     expect(last12Dash.sales.realized).toBe(3);
     expect(last12Dash.revenue.sold).toBe(1491);
+  });
+
+  it('gera mensalidades recorrentes sem duplicar e soma no Faturamento/Caixa sem contar como nova venda', () => {
+    const pIG = createProductRecord({ id: 'p_ig', code: 'P003', name: 'Gestão Instagram' });
+    const rec1 = createRecurrenceRecord({
+      id: 'rec_1',
+      clientName: 'Nazaré Carvalho',
+      productId: pIG.id,
+      productName: pIG.name,
+      monthlyValue: 300,
+      billingDay: 10,
+      startsOn: '2026-12-01',
+      status: 'Ativa',
+    });
+    const rec2 = createRecurrenceRecord({
+      id: 'rec_2',
+      clientName: 'Letícia Trevisan',
+      productId: pIG.id,
+      productName: pIG.name,
+      monthlyValue: 670,
+      billingDay: 15,
+      startsOn: '2026-11-01',
+      status: 'Ativa',
+    });
+
+    expect(computeActiveMrrSummary([rec1, rec2])).toEqual({
+      activeCount: 2,
+      monthlyAmount: 970,
+    });
+
+    const missingDec = getMissingRecurrenceReceivablesForMonth([rec1, rec2], [], '2026-12');
+    expect(missingDec).toHaveLength(2);
+    expect(missingDec[0].installmentLabel).toBe('Mensalidade 12/2026');
+    expect(missingDec[0].dueDate).toBe('2026-12-10');
+
+    // Não gera duplicado se já existir
+    expect(getMissingRecurrenceReceivablesForMonth([rec1, rec2], missingDec, '2026-12')).toHaveLength(0);
+
+    // Quitando uma mensalidade e somando com 1 venda pontual
+    const paidInstallment = { ...missingDec[0], receivedDate: '2026-12-10', receivedAmount: 300 };
+    const openInstallment = missingDec[1];
+    const oneTimeSale = createSaleRecord({
+      id: 's_lp',
+      clientName: 'Cliente Pontual',
+      productName: 'Landing Page',
+      saleDate: '2026-12-05',
+      totalValue: 497,
+      status: 'Fechada',
+    });
+
+    const dash = computeMonthlyDashboard({
+      monthKey: '2026-12',
+      products: [pIG],
+      sales: [oneTimeSale],
+      receivables: [paidInstallment, openInstallment],
+      recurrences: [rec1, rec2],
+      todayYmd: '2026-12-14',
+    });
+
+    expect(dash.sales.realized).toBe(1); // apenas a venda pontual
+    expect(dash.revenue.oneTime).toBe(497);
+    expect(dash.revenue.recurring).toBe(970);
+    expect(dash.revenue.sold).toBe(1467); // 497 + 970
+    expect(dash.cash.received).toBe(300);
+    expect(dash.mrr.monthlyAmount).toBe(970);
   });
 });

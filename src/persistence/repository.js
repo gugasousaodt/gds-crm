@@ -385,4 +385,20 @@ export const crmRepository = {
     await putFinanceRecords([{ store: 'expenses', type: 'delete', id: expenseId }], dbName);
     return { expenseId };
   },
+
+  async saveRecurrence(recurrence, dbName = DB_NAME) {
+    await putFinanceRecords([{ store: 'recurrences', type: 'put', record: recurrence }], dbName);
+    return { recurrence };
+  },
+
+  async deleteRecurrence(recurrenceId, dbName = DB_NAME) {
+    await putFinanceRecords([{ store: 'recurrences', type: 'delete', id: recurrenceId }], dbName);
+    return { recurrenceId };
+  },
+
+  async saveReceivablesBatch(receivables = [], dbName = DB_NAME) {
+    const ops = receivables.map((r) => ({ store: 'receivables', type: 'put', record: r }));
+    await putFinanceRecords(ops, dbName);
+    return { receivables };
+  },
 };

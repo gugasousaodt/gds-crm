@@ -22,6 +22,8 @@ export const PAYMENT_METHODS = ['PIX', 'Cartão', 'Boleto', 'Transferência', 'D
 
 export const EXPENSE_TYPES = ['Custo direto', 'Operacional fixa', 'Operacional variável'];
 
+export const RECURRENCE_STATUSES = ['Ativa', 'Pausada', 'Encerrada'];
+
 export const SUGGESTED_EXPENSE_CATEGORIES = [
   'Ferramentas',
   'Domínio e hospedagem',
@@ -193,6 +195,8 @@ export function createReceivableRecord(input, nowIso = new Date().toISOString())
   return {
     id: input.id || generateId('rec'),
     saleId: input.saleId || null,
+    recurrenceId: input.recurrenceId || null,
+    competenceMonth: input.competenceMonth || '',
     installmentLabel: (input.installmentLabel || 'Integral').trim(),
     dueDate: isValidLocalDate(input.dueDate) ? input.dueDate : getLocalDateString(),
     expectedAmount: Math.max(0, roundMoney(input.expectedAmount)),
@@ -203,6 +207,93 @@ export function createReceivableRecord(input, nowIso = new Date().toISOString())
     notes: (input.notes || '').trim(),
     createdAt: input.createdAt || nowIso,
     updatedAt: input.updatedAt || nowIso,
+  };
+}
+
+export function createRecurrenceRecord(input, nowIso = new Date().toISOString()) {
+  const billingDayRaw = Number(input.billingDay);
+  const billingDay = Number.isFinite(billingDayRaw)
+    ? Math.max(1, Math.min(31, Math.round(billingDayRaw)))
+    : 10;
+  return {
+    id: input.id || generateId('recurr'),
+    contactId: input.contactId || null,
+    clientName: (input.clientName || '').trim(),
+    productId: input.productId || null,
+    productName: (input.productName || '').trim(),
+    monthlyValue: Math.max(0, roundMoney(input.monthlyValue)),
+    billingDay,
+    paymentMethod: (input.paymentMethod || 'PIX').trim(),
+    startsOn: isValidLocalDate(input.startsOn) ? input.startsOn : getLocalDateString(),
+    endsOn: isValidLocalDate(input.endsOn) ? input.endsOn : '',
+    status: RECURRENCE_STATUSES.includes(input.status) ? input.status : 'Ativa',
+    notes: (input.notes || '').trim(),
+    createdAt: input.createdAt || nowIso,
+    updatedAt: input.updatedAt || nowIso,
+  };
+}
+
+export function buildRecurrenceReceivableForMonth(
+  recurrence,
+  monthKey,
+  nowIso = new Date().toISOString()
+) {
+  const { year, month, daysInMonth } = getMonthDateRange(monthKey);
+  const clampedDay = Math.min(Math.max(1, Number(recurrence.billingDay) || 10), daysInMonth);
+  const dueDate = `${year}-${String(month).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+  const labelMonth = `${String(month).padStart(2, '0')}/${year}`;
+
+  return createReceivableRecord(
+    {
+      saleId: null,
+      recurrenceId: recurrence.id,
+      competenceMonth: monthKey,
+      installmentLabel: `Mensalidade ${labelMonth}`,
+      dueDate,
+      expectedAmount: recurrence.monthlyValue,
+      receivedDate: '',
+      receivedAmount: 0,
+      cardFee: 0,
+      paymentMethod: recurrence.paymentMethod || 'PIX',
+      notes: '',
+    },
+    nowIso
+  );
+}
+
+export function getMissingRecurrenceReceivablesForMonth(
+  recurrences = [],
+  receivables = [],
+  monthKey,
+  nowIso = new Date().toISOString()
+) {
+  const { start, end } = getMonthDateRange(monthKey);
+  const existingKeys = new Set(
+    receivables
+      .filter((r) => r.recurrenceId)
+      .map((r) => `${r.recurrenceId}::${r.competenceMonth || getMonthKey(r.dueDate)}`)
+  );
+
+  const missing = [];
+  for (const rec of recurrences) {
+    if (rec.status !== 'Ativa') continue;
+    if (rec.startsOn && rec.startsOn > end) continue;
+    if (rec.endsOn && rec.endsOn < start) continue;
+    const key = `${rec.id}::${monthKey}`;
+    if (existingKeys.has(key)) continue;
+    missing.push(buildRecurrenceReceivableForMonth(rec, monthKey, nowIso));
+  }
+  return missing;
+}
+
+export function computeActiveMrrSummary(recurrences = []) {
+  const active = recurrences.filter((r) => r.status === 'Ativa');
+  const monthlyAmount = roundMoney(
+    active.reduce((acc, r) => acc + roundMoney(r.monthlyValue), 0)
+  );
+  return {
+    activeCount: active.length,
+    monthlyAmount,
   };
 }
 
@@ -404,11 +495,13 @@ export function computeMonthlyDashboard({
   sales = [],
   receivables = [],
   expenses = [],
+  recurrences = [],
   todayYmd = getLocalDateString(),
 }) {
   const progress = getMonthProgress(monthKey, todayYmd);
   const { start, end } = progress;
   const salesMap = new Map(sales.map((s) => [s.id, s]));
+  const recurrencesMap = new Map(recurrences.map((r) => [r.id, r]));
 
   // Metas do mês
   const monthGoals = goals.filter((g) => g.monthKey === monthKey);
@@ -454,11 +547,12 @@ export function computeMonthlyDashboard({
     }
   }
 
-  // Caixa e Cobrança
+  // Caixa, Cobrança e Receita Recorrente (mensalidades)
   let cashReceived = 0;
   let receivableOpenForMonthSales = 0;
   let cardFeesForMonthSales = 0;
   let receivablesRegisteredCount = 0;
+  let recurringRevenue = 0;
 
   for (const rec of receivables) {
     const sale = rec.saleId ? salesMap.get(rec.saleId) : null;
@@ -469,13 +563,34 @@ export function computeMonthlyDashboard({
       cashReceived = roundMoney(cashReceived + roundMoney(rec.receivedAmount));
     }
 
-    const refSaleDate = sale?.saleDate || rec.dueDate;
-    if (isDateInRange(refSaleDate, start, end)) {
+    const isRecurringInstallment = Boolean(rec.recurrenceId);
+    const refMonthMatches = isRecurringInstallment
+      ? (rec.competenceMonth || getMonthKey(rec.dueDate)) === monthKey
+      : isDateInRange(sale?.saleDate || rec.dueDate, start, end);
+
+    if (refMonthMatches) {
       receivableOpenForMonthSales = roundMoney(receivableOpenForMonthSales + recMetrics.balance);
       cardFeesForMonthSales = roundMoney(cardFeesForMonthSales + roundMoney(rec.cardFee));
       receivablesRegisteredCount += 1;
+
+      if (isRecurringInstallment) {
+        const expected = roundMoney(rec.expectedAmount);
+        recurringRevenue = roundMoney(recurringRevenue + expected);
+        const linkedRec = recurrencesMap.get(rec.recurrenceId);
+        if (linkedRec?.productId) {
+          const prev = realizedByProductId.get(linkedRec.productId) || { quantity: 0, revenue: 0 };
+          realizedByProductId.set(linkedRec.productId, {
+            quantity: prev.quantity,
+            revenue: roundMoney(prev.revenue + expected),
+          });
+        }
+      }
     }
   }
+
+  const oneTimeRevenue = revenueSold;
+  const totalRevenueSold = roundMoney(oneTimeRevenue + recurringRevenue);
+  const mrr = computeActiveMrrSummary(recurrences);
 
   // Despesas operacionais (competência no mês) e despesas pagas (caixa no mês)
   let operationalExpensesLaunched = 0;
@@ -490,15 +605,15 @@ export function computeMonthlyDashboard({
     }
   }
 
-  const grossProfit = roundMoney(revenueSold - directCosts);
+  const grossProfit = roundMoney(totalRevenueSold - directCosts);
   const estimatedResult = roundMoney(grossProfit - operationalExpensesLaunched - cardFeesForMonthSales);
   const cashResult = roundMoney(cashReceived - expensesPaidInMonth);
-  const averageTicket = salesRowsRecognized > 0 ? roundMoney(revenueSold / salesRowsRecognized) : 0;
+  const averageTicket = salesRowsRecognized > 0 ? roundMoney(oneTimeRevenue / salesRowsRecognized) : 0;
 
   const salesRemaining = Math.max(salesGoal - salesCount, 0);
-  const revenueRemaining = Math.max(roundMoney(revenueGoal - revenueSold), 0);
+  const revenueRemaining = Math.max(roundMoney(revenueGoal - totalRevenueSold), 0);
   const salesGoalPct = salesGoal > 0 ? salesCount / salesGoal : null;
-  const revenueGoalPct = revenueGoal > 0 ? revenueSold / revenueGoal : null;
+  const revenueGoalPct = revenueGoal > 0 ? totalRevenueSold / revenueGoal : null;
 
   // Ritmo do mês
   const salesPerDayNeeded =
@@ -550,10 +665,13 @@ export function computeMonthlyDashboard({
     },
     revenue: {
       goal: revenueGoal,
-      sold: revenueSold,
+      sold: totalRevenueSold,
+      oneTime: oneTimeRevenue,
+      recurring: recurringRevenue,
       remaining: revenueRemaining,
       pct: revenueGoalPct,
     },
+    mrr,
     cash: {
       received: cashReceived,
       openReceivable: receivableOpenForMonthSales,
@@ -595,6 +713,7 @@ export function computePeriodDashboard({
   sales = [],
   receivables = [],
   expenses = [],
+  recurrences = [],
   todayYmd = getLocalDateString(),
 }) {
   if (periodMode === 'month') {
@@ -606,6 +725,7 @@ export function computePeriodDashboard({
       sales,
       receivables,
       expenses,
+      recurrences,
       todayYmd,
     });
   }
@@ -640,6 +760,7 @@ export function computePeriodDashboard({
   };
 
   const salesMap = new Map(sales.map((s) => [s.id, s]));
+  const recurrencesMap = new Map(recurrences.map((r) => [r.id, r]));
 
   // Metas no período
   let salesGoal = 0;
@@ -685,11 +806,12 @@ export function computePeriodDashboard({
     }
   }
 
-  // Caixa e Cobrança no período
+  // Caixa, Cobrança e Receita Recorrente no período
   let cashReceived = 0;
   let openReceivable = 0;
   let cardFees = 0;
   let receivablesRegisteredCount = 0;
+  let recurringRevenue = 0;
 
   for (const rec of receivables) {
     const sale = rec.saleId ? salesMap.get(rec.saleId) : null;
@@ -700,13 +822,34 @@ export function computePeriodDashboard({
       cashReceived = roundMoney(cashReceived + roundMoney(rec.receivedAmount));
     }
 
-    const refSaleDate = sale?.saleDate || rec.dueDate;
-    if (inPeriodDate(refSaleDate)) {
+    const isRecurringInstallment = Boolean(rec.recurrenceId);
+    const inPeriodRef = isRecurringInstallment
+      ? inPeriodMonth(rec.competenceMonth || getMonthKey(rec.dueDate))
+      : inPeriodDate(sale?.saleDate || rec.dueDate);
+
+    if (inPeriodRef) {
       openReceivable = roundMoney(openReceivable + recMetrics.balance);
       cardFees = roundMoney(cardFees + roundMoney(rec.cardFee));
       receivablesRegisteredCount += 1;
+
+      if (isRecurringInstallment) {
+        const expected = roundMoney(rec.expectedAmount);
+        recurringRevenue = roundMoney(recurringRevenue + expected);
+        const linkedRec = recurrencesMap.get(rec.recurrenceId);
+        if (linkedRec?.productId) {
+          const prev = realizedByProductId.get(linkedRec.productId) || { quantity: 0, revenue: 0 };
+          realizedByProductId.set(linkedRec.productId, {
+            quantity: prev.quantity,
+            revenue: roundMoney(prev.revenue + expected),
+          });
+        }
+      }
     }
   }
+
+  const oneTimeRevenue = revenueSold;
+  const totalRevenueSold = roundMoney(oneTimeRevenue + recurringRevenue);
+  const mrr = computeActiveMrrSummary(recurrences);
 
   // Despesas no período
   let operationalExpenses = 0;
@@ -721,15 +864,15 @@ export function computePeriodDashboard({
     }
   }
 
-  const grossProfit = roundMoney(revenueSold - directCosts);
+  const grossProfit = roundMoney(totalRevenueSold - directCosts);
   const estimatedResult = roundMoney(grossProfit - operationalExpenses - cardFees);
   const cashResult = roundMoney(cashReceived - expensesPaid);
-  const averageTicket = salesRowsRecognized > 0 ? roundMoney(revenueSold / salesRowsRecognized) : 0;
+  const averageTicket = salesRowsRecognized > 0 ? roundMoney(oneTimeRevenue / salesRowsRecognized) : 0;
 
   const salesRemaining = Math.max(salesGoal - salesCount, 0);
-  const revenueRemaining = Math.max(roundMoney(revenueGoal - revenueSold), 0);
+  const revenueRemaining = Math.max(roundMoney(revenueGoal - totalRevenueSold), 0);
   const salesGoalPct = salesGoal > 0 ? salesCount / salesGoal : null;
-  const revenueGoalPct = revenueGoal > 0 ? revenueSold / revenueGoal : null;
+  const revenueGoalPct = revenueGoal > 0 ? totalRevenueSold / revenueGoal : null;
   const overdue = getOverdueReceivablesSummary(receivables, sales, todayYmd);
 
   const productRows = products
@@ -760,10 +903,13 @@ export function computePeriodDashboard({
     },
     revenue: {
       goal: revenueGoal,
-      sold: revenueSold,
+      sold: totalRevenueSold,
+      oneTime: oneTimeRevenue,
+      recurring: recurringRevenue,
       remaining: revenueRemaining,
       pct: revenueGoalPct,
     },
+    mrr,
     cash: {
       received: cashReceived,
       openReceivable,
@@ -796,6 +942,7 @@ export function computeAnnualSummary({
   sales = [],
   receivables = [],
   expenses = [],
+  recurrences = [],
   todayYmd = getLocalDateString(),
 }) {
   const months = [];
@@ -823,6 +970,7 @@ export function computeAnnualSummary({
       sales,
       receivables,
       expenses,
+      recurrences,
       todayYmd,
     });
 

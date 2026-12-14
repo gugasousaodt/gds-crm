@@ -8,9 +8,11 @@ import {
   Copy,
   Pencil,
   Plus,
+  RefreshCw,
   Trash2,
 } from 'lucide-react';
 import {
+  computeActiveMrrSummary,
   computeAnnualSummary,
   computeExpenseMetrics,
   computeMonthlyDashboard,
@@ -21,6 +23,7 @@ import {
   formatMonthLabel,
   getEffectiveProductPrice,
   getEffectiveProductPriceForMonth,
+  getMissingRecurrenceReceivablesForMonth,
   getMonthKey,
   getNextMonthKey,
   getPreviousMonthKey,
@@ -35,12 +38,14 @@ import {
   GoalModal,
   ProductModal,
   ReceivableModal,
+  RecurrenceModal,
   SaleModal,
 } from '../components/modals/FinanceModals.jsx';
 
 const SUB_TABS = [
   { id: 'painel', label: 'Painel' },
   { id: 'recebimentos', label: 'Vendas e Recebimentos' },
+  { id: 'recorrencias', label: 'Recorrências' },
   { id: 'despesas', label: 'Despesas' },
   { id: 'metas', label: 'Metas e Serviços' },
 ];
@@ -49,12 +54,15 @@ function StatusPill({ status }) {
   const styles = {
     Recebido: 'bg-[#E8F4ED] text-[#1D6A40] border-[#C5E3D1]',
     Pago: 'bg-[#E8F4ED] text-[#1D6A40] border-[#C5E3D1]',
+    Ativa: 'bg-[#E8F4ED] text-[#1D6A40] border-[#C5E3D1]',
     Entregue: 'bg-[#E8F4ED] text-[#1D6A40] border-[#C5E3D1]',
     Concluída: 'bg-[#E8F4ED] text-[#1D6A40] border-[#C5E3D1]',
     'No ritmo': 'bg-[#E8F4ED] text-[#1D6A40] border-[#C5E3D1]',
     'Meta atingida': 'bg-[#E8F4ED] text-[#1D6A40] border-[#C5E3D1]',
     Parcial: 'bg-[#FDF4E3] text-[#8F5B00] border-[#F0D9A8]',
+    Pausada: 'bg-[#FDF4E3] text-[#8F5B00] border-[#F0D9A8]',
     Pendente: 'bg-brand-ivory text-brand-graphite border-brand-stone',
+    Encerrada: 'bg-[#F2EFEA] text-brand-muted border-brand-stone',
     Fechada: 'bg-brand-ivory text-brand-black border-brand-stone',
     'Entrada recebida': 'bg-brand-ivory text-brand-black border-brand-stone',
     'Em produção': 'bg-[#FDF4E3] text-[#8F5B00] border-[#F0D9A8]',
@@ -102,6 +110,9 @@ export function FinanceView() {
     deleteReceivable,
     saveExpense,
     deleteExpense,
+    saveRecurrence,
+    deleteRecurrence,
+    saveReceivablesBatch,
     showToast,
   } = useCrm();
 
@@ -124,12 +135,33 @@ export function FinanceView() {
   const [editingProduct, setEditingProduct] = useState(null);
   const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState(null);
+  const [recurrenceModalOpen, setRecurrenceModalOpen] = useState(false);
+  const [editingRecurrence, setEditingRecurrence] = useState(null);
 
   const selectedYear = Number(monthKey.slice(0, 4));
   const salesMap = useMemo(() => new Map(finance.sales.map((s) => [s.id, s])), [finance.sales]);
+  const recurrencesMap = useMemo(
+    () => new Map((finance.recurrences || []).map((r) => [r.id, r])),
+    [finance.recurrences]
+  );
   const productsMap = useMemo(
     () => new Map(finance.products.map((p) => [p.id, p])),
     [finance.products]
+  );
+
+  const mrrSummary = useMemo(
+    () => computeActiveMrrSummary(finance.recurrences || []),
+    [finance.recurrences]
+  );
+
+  const missingRecurrenceReceivables = useMemo(
+    () =>
+      getMissingRecurrenceReceivablesForMonth(
+        finance.recurrences || [],
+        finance.receivables,
+        monthKey
+      ),
+    [finance.recurrences, finance.receivables, monthKey]
   );
 
   const monthlyDashboard = useMemo(
@@ -142,6 +174,7 @@ export function FinanceView() {
         sales: finance.sales,
         receivables: finance.receivables,
         expenses: finance.expenses,
+        recurrences: finance.recurrences || [],
         todayYmd: today,
       }),
     [monthKey, finance, today]
@@ -158,6 +191,7 @@ export function FinanceView() {
         sales: finance.sales,
         receivables: finance.receivables,
         expenses: finance.expenses,
+        recurrences: finance.recurrences || [],
         todayYmd: today,
       }),
     [panelMode, monthKey, finance, today]
@@ -173,6 +207,7 @@ export function FinanceView() {
         sales: finance.sales,
         receivables: finance.receivables,
         expenses: finance.expenses,
+        recurrences: finance.recurrences || [],
         todayYmd: today,
       }),
     [selectedYear, finance, today]
@@ -205,6 +240,7 @@ export function FinanceView() {
       .map((rec) => ({
         rec,
         sale: rec.saleId ? salesMap.get(rec.saleId) : null,
+        recurrence: rec.recurrenceId ? recurrencesMap.get(rec.recurrenceId) : null,
         metrics: computeReceivableMetrics(rec, today),
       }))
       .filter(({ rec, sale, metrics }) => {
@@ -302,6 +338,21 @@ export function FinanceView() {
     });
   };
 
+  const handleGenerateMonthRecurrences = async () => {
+    if (missingRecurrenceReceivables.length === 0) {
+      showToast(`Todas as mensalidades ativas de ${formatMonthLabel(monthKey)} já foram geradas.`);
+      return;
+    }
+    await saveReceivablesBatch(
+      missingRecurrenceReceivables,
+      `${missingRecurrenceReceivables.length} ${
+        missingRecurrenceReceivables.length === 1
+          ? 'mensalidade gerada'
+          : 'mensalidades geradas'
+      } para ${formatMonthLabel(monthKey)}.`
+    );
+  };
+
   return (
     <div className="space-y-6">
       {finance.schemaMissing ? (
@@ -388,6 +439,7 @@ export function FinanceView() {
             </div>
           ) : (financeSubTab === 'painel' && panelMode === 'month') ||
             financeSubTab === 'metas' ||
+            financeSubTab === 'recorrencias' ||
             (financeSubTab === 'recebimentos' && salesScope === 'month') ||
             (financeSubTab === 'despesas' && expScope === 'month') ? (
             <div className="inline-flex items-center rounded-[6px] border border-brand-stone bg-brand-white">
@@ -517,10 +569,27 @@ export function FinanceView() {
                         {formatBRL(dashboard.revenue.goal)}
                       </span>
                     </div>
-                    <div className="flex justify-between">
-                      <span>Faltante</span>
-                      <span className="tabular-nums">{formatBRL(dashboard.revenue.remaining)}</span>
-                    </div>
+                    {dashboard.revenue.recurring > 0 ? (
+                      <div className="flex justify-between">
+                        <span>Pontual / Recorrente</span>
+                        <span className="tabular-nums">
+                          {formatBRL(dashboard.revenue.oneTime)} / {formatBRL(dashboard.revenue.recurring)}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex justify-between">
+                        <span>Faltante</span>
+                        <span className="tabular-nums">{formatBRL(dashboard.revenue.remaining)}</span>
+                      </div>
+                    )}
+                    {mrrSummary.activeCount > 0 ? (
+                      <div className="flex justify-between">
+                        <span>MRR ativo ({mrrSummary.activeCount})</span>
+                        <span className="font-medium text-brand-black tabular-nums">
+                          {formatBRL(mrrSummary.monthlyAmount)}/mês
+                        </span>
+                      </div>
+                    ) : null}
                   </div>
                 </section>
 
@@ -913,14 +982,21 @@ export function FinanceView() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-brand-stone/60">
-                    {filteredReceivables.map(({ rec, sale, metrics }) => (
+                    {filteredReceivables.map(({ rec, sale, recurrence, metrics }) => (
                       <tr key={rec.id} className="hover:bg-brand-ivory/40">
                         <td className="px-4 py-2.5">
                           <div className="font-medium text-brand-black">
-                            {sale ? `${sale.code} (${sale.clientName})` : 'Sem venda vinculada'}
+                            {sale
+                              ? `${sale.code} (${sale.clientName})`
+                              : recurrence
+                                ? `Recorrente (${recurrence.clientName})`
+                                : 'Sem venda vinculada'}
                           </div>
                           <div className="text-[12px] text-brand-muted">
-                            {sale?.productName || rec.notes || rec.paymentMethod}
+                            {sale?.productName ||
+                              recurrence?.productName ||
+                              rec.notes ||
+                              rec.paymentMethod}
                           </div>
                         </td>
                         <td className="px-4 py-2.5 text-brand-graphite">
@@ -1080,6 +1156,153 @@ export function FinanceView() {
                         </tr>
                       );
                     })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      ) : null}
+
+      {/* SUB-ABA 2.5: RECORRÊNCIAS */}
+      {financeSubTab === 'recorrencias' ? (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <section className="rounded-[8px] border border-brand-stone bg-brand-white p-4 space-y-1">
+              <div className="editorial-label text-[11px] text-brand-muted">Contratos ativos</div>
+              <div className="font-heading text-[26px] font-extrabold tabular-nums text-brand-black">
+                {mrrSummary.activeCount}
+              </div>
+              <div className="text-[12px] text-brand-muted">
+                {(finance.recurrences || []).length} cadastrados no total
+              </div>
+            </section>
+
+            <section className="rounded-[8px] border border-brand-stone bg-brand-white p-4 space-y-1">
+              <div className="editorial-label text-[11px] text-brand-muted">
+                Receita recorrente (MRR)
+              </div>
+              <div className="font-heading text-[26px] font-extrabold tabular-nums text-brand-black">
+                {formatBRL(mrrSummary.monthlyAmount)}
+              </div>
+              <div className="text-[12px] text-brand-muted">Valor mensal recorrente ativo</div>
+            </section>
+
+            <section className="rounded-[8px] border border-brand-stone bg-brand-white p-4 flex flex-col justify-between gap-2">
+              <div>
+                <div className="editorial-label text-[11px] text-brand-muted">
+                  Mensalidades ({formatMonthLabel(monthKey)})
+                </div>
+                <div className="mt-1 text-[13px] text-brand-graphite">
+                  {missingRecurrenceReceivables.length > 0 ? (
+                    <>
+                      <strong>{missingRecurrenceReceivables.length}</strong>{' '}
+                      {missingRecurrenceReceivables.length === 1
+                        ? 'mensalidade pronta'
+                        : 'mensalidades prontas'}{' '}
+                      para gerar em Recebimentos.
+                    </>
+                  ) : (
+                    'Todas as mensalidades ativas do mês já foram geradas.'
+                  )}
+                </div>
+              </div>
+              <div>
+                <Button
+                  size="sm"
+                  variant={missingRecurrenceReceivables.length > 0 ? 'primary' : 'secondary'}
+                  onClick={handleGenerateMonthRecurrences}
+                  disabled={missingRecurrenceReceivables.length === 0}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Gerar mensalidades do mês
+                </Button>
+              </div>
+            </section>
+          </div>
+
+          <section className="rounded-[8px] border border-brand-stone bg-brand-white overflow-hidden">
+            <div className="border-b border-brand-stone px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-heading text-[15px] font-bold text-brand-black">
+                  Clientes e contratos recorrentes ({(finance.recurrences || []).length})
+                </h2>
+                <p className="text-[12px] text-brand-muted">
+                  Mensalidades somam no Faturamento e no Caixa sem duplicar novas vendas.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingRecurrence(null);
+                  setRecurrenceModalOpen(true);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Nova recorrência
+              </Button>
+            </div>
+
+            {(finance.recurrences || []).length === 0 ? (
+              <div className="p-8 text-center text-[13px] text-brand-muted">
+                Nenhum contrato recorrente cadastrado ainda. Cadastre seus clientes mensais (ex.:
+                Gestão Instagram) para controlar o MRR e gerar parcelas mensais em 1 clique.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[13px]">
+                  <thead className="border-b border-brand-stone bg-brand-ivory/60 text-[11px] uppercase tracking-[0.05em] text-brand-muted">
+                    <tr>
+                      <th className="px-4 py-2.5 font-semibold">Cliente / Serviço</th>
+                      <th className="px-4 py-2.5 font-semibold">Vencimento</th>
+                      <th className="px-4 py-2.5 font-semibold">Início</th>
+                      <th className="px-4 py-2.5 font-semibold text-right">Valor mensal</th>
+                      <th className="px-4 py-2.5 font-semibold">Status</th>
+                      <th className="px-4 py-2.5 font-semibold text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-brand-stone/60">
+                    {(finance.recurrences || []).map((item) => (
+                      <tr key={item.id} className="hover:bg-brand-ivory/40">
+                        <td className="px-4 py-2.5">
+                          <div className="font-medium text-brand-black">{item.clientName}</div>
+                          <div className="text-[12px] text-brand-muted">
+                            {item.productName} · {item.paymentMethod}
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 tabular-nums text-brand-graphite">
+                          Todo dia {String(item.billingDay).padStart(2, '0')}
+                        </td>
+                        <td className="px-4 py-2.5 tabular-nums text-brand-graphite">
+                          {formatLocalDateShort(item.startsOn, false)}
+                          {item.endsOn ? (
+                            <div className="text-[11px] text-brand-muted">
+                              Fim: {formatLocalDateShort(item.endsOn, false)}
+                            </div>
+                          ) : null}
+                        </td>
+                        <td className="px-4 py-2.5 text-right tabular-nums font-semibold text-brand-black">
+                          {formatBRL(item.monthlyValue)}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <StatusPill status={item.status} />
+                        </td>
+                        <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingRecurrence(item);
+                              setRecurrenceModalOpen(true);
+                            }}
+                            title="Editar ou excluir recorrência"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand-stone px-2.5 text-[12px] font-medium text-brand-black hover:bg-brand-ivory cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Editar
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -1451,6 +1674,17 @@ export function FinanceView() {
         productPrices={finance.productPrices}
         onSave={saveMonthlyGoal}
         onDeleteGoal={deleteMonthlyGoal}
+      />
+
+      <RecurrenceModal
+        open={recurrenceModalOpen}
+        onOpenChange={setRecurrenceModalOpen}
+        editingRecurrence={editingRecurrence}
+        contacts={contacts}
+        products={finance.products}
+        productPrices={finance.productPrices}
+        onSave={saveRecurrence}
+        onDeleteRecurrence={deleteRecurrence}
       />
     </div>
   );
