@@ -111,6 +111,7 @@ export function FinanceView() {
   const [panelMode, setPanelMode] = useState('all'); // 'all' | 'last_12m' | 'month' | 'anual'
   const [salesScope, setSalesScope] = useState('all'); // 'all' | 'month'
   const [recFilter, setRecFilter] = useState('all'); // 'all' | 'open' | 'overdue' | 'paid'
+  const [listSort, setListSort] = useState('date_desc'); // 'date_desc' | 'date_asc' | 'code_asc' | 'code_desc'
   const [expScope, setExpScope] = useState('all'); // 'all' | 'month'
 
   // Modais
@@ -179,13 +180,27 @@ export function FinanceView() {
     [selectedYear, finance, today]
   );
 
+  const compareCode = (aCode, bCode) =>
+    String(aCode || '').localeCompare(String(bCode || ''), 'pt-BR', { numeric: true });
+
   const filteredSales = useMemo(() => {
     const list =
       salesScope === 'month'
         ? finance.sales.filter((s) => getMonthKey(s.saleDate) === monthKey)
         : finance.sales;
-    return [...list].sort((a, b) => String(b.saleDate).localeCompare(String(a.saleDate)));
-  }, [finance.sales, salesScope, monthKey]);
+    return [...list].sort((a, b) => {
+      if (listSort === 'code_asc') {
+        return compareCode(a.code, b.code) || String(a.saleDate).localeCompare(String(b.saleDate));
+      }
+      if (listSort === 'code_desc') {
+        return compareCode(b.code, a.code) || String(b.saleDate).localeCompare(String(a.saleDate));
+      }
+      if (listSort === 'date_asc') {
+        return String(a.saleDate).localeCompare(String(b.saleDate)) || compareCode(a.code, b.code);
+      }
+      return String(b.saleDate).localeCompare(String(a.saleDate)) || compareCode(b.code, a.code);
+    });
+  }, [finance.sales, salesScope, monthKey, listSort]);
 
   const filteredReceivables = useMemo(() => {
     return finance.receivables
@@ -208,8 +223,23 @@ export function FinanceView() {
         if (recFilter === 'paid') return metrics.status === 'Recebido';
         return true;
       })
-      .sort((a, b) => String(a.rec.dueDate).localeCompare(String(b.rec.dueDate)));
-  }, [finance.receivables, salesMap, today, recFilter, salesScope, monthKey]);
+      .sort((a, b) => {
+        const aCode = a.sale?.code || '';
+        const bCode = b.sale?.code || '';
+        const aDate = a.rec.dueDate || '';
+        const bDate = b.rec.dueDate || '';
+        if (listSort === 'code_asc') {
+          return compareCode(aCode, bCode) || aDate.localeCompare(bDate);
+        }
+        if (listSort === 'code_desc') {
+          return compareCode(bCode, aCode) || bDate.localeCompare(aDate);
+        }
+        if (listSort === 'date_asc') {
+          return aDate.localeCompare(bDate) || compareCode(aCode, bCode);
+        }
+        return bDate.localeCompare(aDate) || compareCode(bCode, aCode);
+      });
+  }, [finance.receivables, salesMap, today, recFilter, salesScope, monthKey, listSort]);
 
   const filteredExpenses = useMemo(() => {
     const list =
@@ -831,6 +861,17 @@ export function FinanceView() {
               </h2>
               <div className="flex flex-wrap items-center gap-2">
                 <select
+                  aria-label="Ordenar vendas e recebimentos"
+                  className="h-8 rounded-[6px] border border-brand-stone bg-brand-white px-2.5 text-[12px] font-medium text-brand-black focus:border-brand-accent focus:outline-none cursor-pointer"
+                  value={listSort}
+                  onChange={(e) => setListSort(e.target.value)}
+                >
+                  <option value="date_desc">Mais recentes</option>
+                  <option value="date_asc">Mais antigos</option>
+                  <option value="code_asc">Código (A-Z)</option>
+                  <option value="code_desc">Código (Z-A)</option>
+                </select>
+                <select
                   aria-label="Filtrar status dos recebimentos"
                   className="h-8 rounded-[6px] border border-brand-stone bg-brand-white px-2.5 text-[12px] font-medium text-brand-black focus:border-brand-accent focus:outline-none cursor-pointer"
                   value={recFilter}
@@ -960,10 +1001,21 @@ export function FinanceView() {
 
           {/* Lista de Vendas */}
           <section className="rounded-[8px] border border-brand-stone bg-brand-white overflow-hidden">
-            <div className="border-b border-brand-stone px-4 py-3">
+            <div className="border-b border-brand-stone px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-heading text-[15px] font-bold text-brand-black">
                 Vendas registradas ({filteredSales.length})
               </h2>
+              <select
+                aria-label="Ordenar vendas registradas"
+                className="h-8 rounded-[6px] border border-brand-stone bg-brand-white px-2.5 text-[12px] font-medium text-brand-black focus:border-brand-accent focus:outline-none cursor-pointer"
+                value={listSort}
+                onChange={(e) => setListSort(e.target.value)}
+              >
+                <option value="date_desc">Mais recentes</option>
+                <option value="date_asc">Mais antigos</option>
+                <option value="code_asc">Código (A-Z)</option>
+                <option value="code_desc">Código (Z-A)</option>
+              </select>
             </div>
             {filteredSales.length === 0 ? (
               <div className="p-6 text-center text-[13px] text-brand-muted">
