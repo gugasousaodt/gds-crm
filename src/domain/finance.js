@@ -245,6 +245,26 @@ export function getEffectiveProductPrice(productPrices = [], productId, referenc
   return matches[0] || null;
 }
 
+/**
+ * Retorna o preço vigente de um produto em um mês YYYY-MM.
+ * Considera qualquer vigência que sobreponha o mês (ex.: preço cadastrado no dia 14 vale para o mês),
+ * priorizando a vigência de início mais recente dentro do mês.
+ */
+export function getEffectiveProductPriceForMonth(productPrices = [], productId, monthKey) {
+  if (!productId || !monthKey || !/^\d{4}-\d{2}$/.test(monthKey)) return null;
+  const { start, end } = getMonthDateRange(monthKey);
+  const matches = productPrices
+    .filter((p) => {
+      if (p.productId !== productId) return false;
+      if (p.startsOn && p.startsOn > end) return false;
+      if (p.endsOn && p.endsOn < start) return false;
+      return true;
+    })
+    .sort((a, b) => String(b.startsOn || '').localeCompare(String(a.startsOn || '')));
+
+  return matches[0] || null;
+}
+
 export function computeReceivableMetrics(receivable, todayYmd = getLocalDateString()) {
   const expected = roundMoney(receivable.expectedAmount);
   const received = roundMoney(receivable.receivedAmount);
@@ -398,7 +418,7 @@ export function computeMonthlyDashboard({
 
   for (const g of monthGoals) {
     const qty = Number(g.targetQuantity) || 0;
-    const priceRecord = getEffectiveProductPrice(productPrices, g.productId, start);
+    const priceRecord = getEffectiveProductPriceForMonth(productPrices, g.productId, monthKey);
     const refPrice = priceRecord ? roundMoney(priceRecord.listPrice) : 0;
     const rev = roundMoney(qty * refPrice);
     salesGoal += qty;
@@ -629,7 +649,7 @@ export function computePeriodDashboard({
   for (const g of goals) {
     if (!inPeriodMonth(g.monthKey)) continue;
     const qty = Number(g.targetQuantity) || 0;
-    const priceRecord = getEffectiveProductPrice(productPrices, g.productId, `${g.monthKey}-01`);
+    const priceRecord = getEffectiveProductPriceForMonth(productPrices, g.productId, g.monthKey);
     const refPrice = priceRecord ? roundMoney(priceRecord.listPrice) : 0;
     const rev = roundMoney(qty * refPrice);
     salesGoal += qty;

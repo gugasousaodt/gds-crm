@@ -21,6 +21,7 @@ import {
   createMonthlyGoalRecord,
   formatMonthLabel,
   getEffectiveProductPrice,
+  getEffectiveProductPriceForMonth,
   getMonthKey,
   getNextMonthKey,
   getPreviousMonthKey,
@@ -1254,10 +1255,10 @@ export function FinanceView() {
               <ul className="divide-y divide-brand-stone/60">
                 {monthGoals.map((goal) => {
                   const prod = productsMap.get(goal.productId);
-                  const eff = getEffectiveProductPrice(
+                  const eff = getEffectiveProductPriceForMonth(
                     finance.productPrices,
                     goal.productId,
-                    `${monthKey}-01`
+                    monthKey
                   );
                   const refPrice = eff ? eff.listPrice : 0;
                   const targetRev = roundMoney(goal.targetQuantity * refPrice);

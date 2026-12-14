@@ -9,6 +9,7 @@ import {
   createSaleRecord,
   EXPENSE_TYPES,
   getEffectiveProductPrice,
+  getEffectiveProductPriceForMonth,
   PAYMENT_METHODS,
   roundMoney,
   SALE_STATUSES,
@@ -1386,7 +1387,7 @@ export function GoalModal({
 
   const refPrice = useMemo(() => {
     if (!productId || !monthKey) return 0;
-    const eff = getEffectiveProductPrice(productPrices, productId, `${monthKey}-01`);
+    const eff = getEffectiveProductPriceForMonth(productPrices, productId, monthKey);
     return eff ? eff.listPrice : 0;
   }, [productId, monthKey, productPrices]);
 
