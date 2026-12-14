@@ -23,7 +23,10 @@ import { Button } from '../ui/Button.jsx';
 import { ComboInput } from '../ui/ComboInput.jsx';
 
 const inputClass =
+  'h-[38px] w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 py-2 text-[14px] text-brand-black focus:border-brand-accent focus:outline-none';
+const textareaClass =
   'w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 py-2 text-[14px] text-brand-black focus:border-brand-accent focus:outline-none';
+const comboInputClass = 'h-[38px] py-2 focus:border-brand-accent';
 const labelClass = 'block text-[12px] font-medium text-brand-graphite mb-1';
 
 export function SaleModal({
@@ -381,6 +384,7 @@ export function SaleModal({
               onChange={setChannel}
               options={SUGGESTED_SALE_CHANNELS}
               placeholder="Selecione ou digite"
+              inputClassName={comboInputClass}
             />
           </div>
           <div>
@@ -516,7 +520,7 @@ export function SaleModal({
           <label className={labelClass}>Observações</label>
           <textarea
             rows={2}
-            className={inputClass}
+            className={textareaClass}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Detalhes comerciais ou de entrega..."
@@ -916,6 +920,7 @@ export function ExpenseModal({
               onChange={setCategory}
               options={SUGGESTED_EXPENSE_CATEGORIES}
               placeholder="Selecione ou digite"
+              inputClassName={comboInputClass}
             />
           </div>
         </div>
@@ -1160,6 +1165,7 @@ export function ProductModal({
               onChange={setCategory}
               options={SUGGESTED_PRODUCT_CATEGORIES}
               placeholder="Selecione ou digite"
+              inputClassName={comboInputClass}
             />
           </div>
         </div>
