@@ -108,9 +108,9 @@ export function FinanceView() {
   const today = getLocalDateString();
   const [monthKey, setMonthKey] = useState(() => getMonthKey(today));
   const [panelMode, setPanelMode] = useState('mensal'); // 'mensal' | 'anual'
-  const [salesScope, setSalesScope] = useState('month'); // 'month' | 'all'
+  const [salesScope, setSalesScope] = useState('all'); // 'all' | 'month'
   const [recFilter, setRecFilter] = useState('all'); // 'all' | 'open' | 'overdue' | 'paid'
-  const [expScope, setExpScope] = useState('month'); // 'month' | 'all'
+  const [expScope, setExpScope] = useState('all'); // 'all' | 'month'
 
   // Modais
   const [saleModalOpen, setSaleModalOpen] = useState(false);
@@ -375,6 +375,33 @@ export function FinanceView() {
 
           {panelMode === 'mensal' ? (
             <>
+              {dashboard.sales.realized === 0 && finance.sales.length > 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-brand-stone bg-brand-white px-4 py-2.5 text-[13px] text-brand-graphite">
+                  <span>
+                    Sem vendas em <strong>{formatMonthLabel(monthKey)}</strong>. Você possui{' '}
+                    <strong>{finance.sales.length}</strong>{' '}
+                    {finance.sales.length === 1 ? 'venda registrada' : 'vendas registradas'} em
+                    outros meses.
+                  </span>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setPanelMode('anual')}
+                      className="font-semibold text-brand-accent hover:underline cursor-pointer"
+                    >
+                      Ver Resumo Anual
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFinanceSubTab('recebimentos')}
+                      className="font-semibold text-brand-black hover:underline cursor-pointer"
+                    >
+                      Ver todas as vendas
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
               {/* 4 Blocos principais */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <section className="rounded-[8px] border border-brand-stone bg-brand-white p-4 space-y-2.5">
@@ -712,8 +739,8 @@ export function FinanceView() {
                 value={salesScope}
                 onChange={(e) => setSalesScope(e.target.value)}
               >
+                <option value="all">Todos os meses ({finance.sales.length})</option>
                 <option value="month">Apenas {formatMonthLabel(monthKey)}</option>
-                <option value="all">Todos os meses</option>
               </select>
               <select
                 className="rounded-[6px] border border-brand-stone bg-brand-white px-3 py-1.5 text-[13px] text-brand-black"
@@ -958,8 +985,8 @@ export function FinanceView() {
               value={expScope}
               onChange={(e) => setExpScope(e.target.value)}
             >
+              <option value="all">Todos os meses ({finance.expenses.length})</option>
               <option value="month">Apenas {formatMonthLabel(monthKey)}</option>
-              <option value="all">Todos os meses</option>
             </select>
 
             <Button

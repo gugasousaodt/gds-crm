@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { WALLETS } from '../domain/constants.js';
 import { getLocalDateString } from '../domain/dates.js';
+import { formatMonthLabel, getMonthKey } from '../domain/finance.js';
 import { ConflictError, subscribeRemoteChanges } from '../persistence/db.js';
 import { crmRepository } from '../persistence/repository.js';
 import { supabaseRepository } from '../persistence/supabaseRepository.js';
@@ -598,7 +599,13 @@ export function CrmProvider({
         ],
       }));
       if (!silentToast) {
-        showToast('Venda registrada no Financeiro.', 'success');
+        const monthText = formatMonthLabel(getMonthKey(res.sale.saleDate));
+        showToast(
+          monthText
+            ? `Venda ${res.sale.code} registrada no Financeiro (${monthText}).`
+            : `Venda ${res.sale.code} registrada no Financeiro.`,
+          'success'
+        );
       }
       return res;
     },
