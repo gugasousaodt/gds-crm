@@ -8,7 +8,6 @@ import {
   Copy,
   Pencil,
   Plus,
-  Tag,
   Trash2,
 } from 'lucide-react';
 import {
@@ -35,7 +34,6 @@ import {
   ExpenseModal,
   GoalModal,
   ProductModal,
-  ProductPriceModal,
   ReceivableModal,
   SaleModal,
 } from '../components/modals/FinanceModals.jsx';
@@ -124,7 +122,6 @@ export function FinanceView() {
   const [editingExp, setEditingExp] = useState(null);
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
-  const [priceModalProduct, setPriceModalProduct] = useState(null);
   const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState(null);
 
@@ -1371,34 +1368,18 @@ export function FinanceView() {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => setPriceModalProduct(prod)}
-                            className="inline-flex h-8 items-center gap-1 rounded-[6px] border border-brand-stone px-2 text-[11px] font-medium text-brand-black hover:bg-brand-ivory cursor-pointer"
-                            title="Registrar nova vigência de preço"
-                          >
-                            <Tag className="h-3 w-3" />
-                            Novo preço
-                          </button>
+                        <div className="flex items-center shrink-0">
                           <button
                             type="button"
                             onClick={() => {
                               setEditingProduct(prod);
                               setProductModalOpen(true);
                             }}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-brand-graphite hover:bg-brand-ivory cursor-pointer"
-                            title="Editar serviço"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-brand-stone px-2.5 text-[12px] font-medium text-brand-black hover:bg-brand-ivory cursor-pointer"
+                            title="Editar serviço, preços e vigências"
                           >
                             <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteProduct(prod.id)}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-brand-muted hover:bg-[#FCECEB] hover:text-status-error cursor-pointer"
-                            title="Excluir serviço"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            Editar
                           </button>
                         </div>
                       </div>
@@ -1475,17 +1456,11 @@ export function FinanceView() {
         onOpenChange={setProductModalOpen}
         editingProduct={editingProduct}
         existingProducts={finance.products}
-        onSave={saveProduct}
-      />
-
-      <ProductPriceModal
-        open={Boolean(priceModalProduct)}
-        onOpenChange={(isOpen) => {
-          if (!isOpen) setPriceModalProduct(null);
-        }}
-        product={priceModalProduct}
         existingPrices={finance.productPrices}
-        onSave={saveProductPrice}
+        onSave={saveProduct}
+        onSavePrice={saveProductPrice}
+        onDeletePrice={deleteProductPrice}
+        onDeleteProduct={deleteProduct}
       />
 
       <GoalModal

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
 import {
   buildInstallmentsForSale,
   createExpenseRecord,
@@ -17,7 +18,7 @@ import {
   SUGGESTED_PRODUCT_CATEGORIES,
   SUGGESTED_SALE_CHANNELS,
 } from '../../domain/finance.js';
-import { addLocalDays, getLocalDateString } from '../../domain/dates.js';
+import { addLocalDays, formatLocalDateShort, getLocalDateString } from '../../domain/dates.js';
 import { formatBRL, getContactDisplayName, parseCurrencyInput } from '../../domain/formatters.js';
 import { ModalDialog } from '../ui/Dialog.jsx';
 import { Button } from '../ui/Button.jsx';
@@ -1051,7 +1052,11 @@ export function ProductModal({
   onOpenChange,
   editingProduct = null,
   existingProducts = [],
+  existingPrices = [],
   onSave,
+  onSavePrice,
+  onDeletePrice,
+  onDeleteProduct,
 }) {
   const isEditing = Boolean(editingProduct);
   const today = getLocalDateString();
@@ -1065,9 +1070,32 @@ export function ProductModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  // Nova vigência de preço dentro do modal de edição
+  const [showNewPriceForm, setShowNewPriceForm] = useState(false);
+  const [newPriceInput, setNewPriceInput] = useState('');
+  const [newPriceStartsOn, setNewPriceStartsOn] = useState(today);
+  const [newPriceNotes, setNewPriceNotes] = useState('');
+  const [savingPrice, setSavingPrice] = useState(false);
+
+  // Confirmação em 2 cliques para excluir serviço
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const productPrices = useMemo(() => {
+    if (!editingProduct) return [];
+    return existingPrices
+      .filter((p) => p.productId === editingProduct.id)
+      .sort((a, b) => String(b.startsOn).localeCompare(String(a.startsOn)));
+  }, [editingProduct, existingPrices]);
+
   useEffect(() => {
     if (!open) return;
     setError('');
+    setShowNewPriceForm(false);
+    setNewPriceInput('');
+    setNewPriceStartsOn(today);
+    setNewPriceNotes('');
+    setConfirmDelete(false);
     if (editingProduct) {
       setName(editingProduct.name || '');
       setCategory(editingProduct.category || 'Serviço digital');
@@ -1133,12 +1161,77 @@ export function ProductModal({
     }
   };
 
+  const handleAddPrice = async () => {
+    if (!editingProduct || !onSavePrice) return;
+    setError('');
+    const price = parseCurrencyInput(newPriceInput);
+    if (!price || price <= 0) {
+      setError('Informe um novo preço válido.');
+      return;
+    }
+
+    setSavingPrice(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const openPrevious = existingPrices
+        .filter(
+          (p) =>
+            p.productId === editingProduct.id &&
+            (!p.endsOn || p.endsOn >= newPriceStartsOn) &&
+            p.startsOn < newPriceStartsOn
+        )
+        .sort((a, b) => b.startsOn.localeCompare(a.startsOn))[0];
+
+      const updatedPrevious = openPrevious
+        ? { ...openPrevious, endsOn: addLocalDays(newPriceStartsOn, -1) }
+        : null;
+
+      const record = createProductPriceRecord(
+        {
+          productId: editingProduct.id,
+          startsOn: newPriceStartsOn,
+          endsOn: '',
+          listPrice: price,
+          notes: newPriceNotes,
+        },
+        nowIso
+      );
+
+      await onSavePrice(record, updatedPrevious);
+      setNewPriceInput('');
+      setNewPriceNotes('');
+      setShowNewPriceForm(false);
+    } catch (err) {
+      setError(err?.message || 'Não foi possível salvar a nova vigência.');
+    } finally {
+      setSavingPrice(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!editingProduct || !onDeleteProduct) return;
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    setDeleting(true);
+    try {
+      await onDeleteProduct(editingProduct.id);
+      onOpenChange(false);
+    } catch (err) {
+      setError(err?.message || 'Não foi possível excluir o serviço.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <ModalDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={isEditing ? 'Editar serviço' : 'Novo serviço'}
+      title={isEditing ? `Editar serviço (${editingProduct.code})` : 'Novo serviço'}
       description="Serviços cadastrados ficam disponíveis nas metas, vendas e fechamento de leads."
+      maxWidthClass="max-w-[540px]"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error ? (
@@ -1217,138 +1310,135 @@ export function ProductModal({
           />
         </div>
 
-        <div className="flex justify-end gap-2 pt-2 border-t border-brand-stone">
-          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-            Cancelar
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? 'Salvando...' : 'Salvar serviço'}
-          </Button>
-        </div>
-      </form>
-    </ModalDialog>
-  );
-}
+        {isEditing ? (
+          <div className="rounded-[6px] border border-brand-stone bg-brand-ivory/60 p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="editorial-label text-[11px] text-brand-muted">
+                Preços e vigências
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowNewPriceForm((v) => !v)}
+                className="inline-flex items-center gap-1 text-[12px] font-semibold text-brand-accent hover:underline cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {showNewPriceForm ? 'Fechar novo preço' : 'Novo preço'}
+              </button>
+            </div>
 
-export function ProductPriceModal({
-  open,
-  onOpenChange,
-  product = null,
-  existingPrices = [],
-  onSave,
-}) {
-  const today = getLocalDateString();
-  const [startsOn, setStartsOn] = useState(today);
-  const [listPriceInput, setListPriceInput] = useState('');
-  const [notes, setNotes] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
+            {showNewPriceForm ? (
+              <div className="rounded-[6px] border border-brand-stone bg-brand-white p-3 space-y-3">
+                <p className="text-[12px] text-brand-muted">
+                  O preço anterior é encerrado automaticamente no dia anterior, preservando o
+                  histórico de meses passados.
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className={labelClass}>Novo preço (R$) *</label>
+                    <input
+                      type="text"
+                      className={inputClass}
+                      value={newPriceInput}
+                      onChange={(e) => setNewPriceInput(e.target.value)}
+                      placeholder="697,00"
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Vigente a partir de *</label>
+                    <input
+                      type="date"
+                      className={inputClass}
+                      value={newPriceStartsOn}
+                      onChange={(e) => setNewPriceStartsOn(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className={labelClass}>Motivo ou observação</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    value={newPriceNotes}
+                    onChange={(e) => setNewPriceNotes(e.target.value)}
+                    placeholder="Ex.: Reajuste após promoção"
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleAddPrice}
+                    disabled={savingPrice}
+                  >
+                    {savingPrice ? 'Adicionando...' : 'Adicionar vigência'}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
 
-  useEffect(() => {
-    if (!open) return;
-    setError('');
-    setStartsOn(today);
-    setListPriceInput('');
-    setNotes('');
-  }, [open, today]);
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-    if (!product) return;
-    const price = parseCurrencyInput(listPriceInput);
-    if (!price || price <= 0) {
-      setError('Informe um preço válido.');
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const nowIso = new Date().toISOString();
-      const openPrevious = existingPrices
-        .filter((p) => p.productId === product.id && (!p.endsOn || p.endsOn >= startsOn) && p.startsOn < startsOn)
-        .sort((a, b) => b.startsOn.localeCompare(a.startsOn))[0];
-
-      const updatedPrevious = openPrevious
-        ? { ...openPrevious, endsOn: addLocalDays(startsOn, -1) }
-        : null;
-
-      const record = createProductPriceRecord(
-        {
-          productId: product.id,
-          startsOn,
-          endsOn: '',
-          listPrice: price,
-          notes,
-        },
-        nowIso
-      );
-
-      await onSave(record, updatedPrevious);
-      onOpenChange(false);
-    } catch (err) {
-      setError(err?.message || 'Não foi possível salvar a nova vigência.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <ModalDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={product ? `Novo preço: ${product.name}` : 'Nova vigência de preço'}
-      description="O preço anterior é encerrado automaticamente no dia anterior, preservando o histórico de meses passados."
-    >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {error ? (
-          <div className="rounded-[6px] border border-[#E6B8B4] bg-[#FCECEB] px-3 py-2 text-[13px] text-status-error">
-            {error}
+            {productPrices.length > 0 ? (
+              <div className="space-y-1.5">
+                {productPrices.map((pr) => (
+                  <div
+                    key={pr.id}
+                    className="flex items-center justify-between gap-2 text-[12px] text-brand-muted"
+                  >
+                    <span className="tabular-nums">
+                      <strong className="text-brand-black">{formatBRL(pr.listPrice)}</strong> de{' '}
+                      {formatLocalDateShort(pr.startsOn, false)} até{' '}
+                      {pr.endsOn ? formatLocalDateShort(pr.endsOn, false) : 'vigente'}
+                      {pr.notes ? ` (${pr.notes})` : ''}
+                    </span>
+                    {productPrices.length > 1 && onDeletePrice ? (
+                      <button
+                        type="button"
+                        onClick={() => onDeletePrice(pr.id)}
+                        className="text-brand-muted hover:text-status-error cursor-pointer"
+                        title="Remover vigência"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-[12px] text-brand-muted">Nenhuma vigência cadastrada.</div>
+            )}
           </div>
         ) : null}
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className={labelClass}>Novo preço (R$) *</label>
-            <input
-              type="text"
-              className={inputClass}
-              value={listPriceInput}
-              onChange={(e) => setListPriceInput(e.target.value)}
-              placeholder="697,00"
-              required
-            />
-          </div>
-          <div>
-            <label className={labelClass}>Vigente a partir de *</label>
-            <input
-              type="date"
-              className={inputClass}
-              value={startsOn}
-              onChange={(e) => setStartsOn(e.target.value)}
-              required
-            />
-          </div>
-        </div>
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-brand-stone">
+          {isEditing && onDeleteProduct ? (
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleting}
+              className={`inline-flex items-center gap-1.5 rounded-[6px] px-2.5 py-1.5 text-[12px] font-medium cursor-pointer transition-colors ${
+                confirmDelete
+                  ? 'bg-status-error text-brand-white'
+                  : 'text-status-error hover:bg-[#FCECEB]'
+              }`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {deleting
+                ? 'Excluindo...'
+                : confirmDelete
+                  ? 'Confirmar exclusão'
+                  : 'Excluir serviço'}
+            </button>
+          ) : (
+            <span />
+          )}
 
-        <div>
-          <label className={labelClass}>Motivo ou observação</label>
-          <input
-            type="text"
-            className={inputClass}
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Ex.: Reajuste após promoção de outubro"
-          />
-        </div>
-
-        <div className="flex justify-end gap-2 pt-2 border-t border-brand-stone">
-          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-            Cancelar
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving ? 'Salvando...' : 'Salvar vigência'}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Salvando...' : 'Salvar serviço'}
+            </Button>
+          </div>
         </div>
       </form>
     </ModalDialog>
