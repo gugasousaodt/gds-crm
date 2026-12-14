@@ -196,13 +196,16 @@ export function FinanceView() {
       }))
       .filter(({ rec, sale, metrics }) => {
         if (sale && sale.status === 'Cancelada') return false;
+        if (salesScope === 'month') {
+          const refDate = sale?.saleDate || rec.dueDate;
+          const matchesMonth =
+            getMonthKey(refDate) === monthKey ||
+            (rec.receivedDate && getMonthKey(rec.receivedDate) === monthKey);
+          if (!matchesMonth) return false;
+        }
         if (recFilter === 'overdue') return metrics.status === 'Vencido';
         if (recFilter === 'open') return metrics.status !== 'Recebido';
         if (recFilter === 'paid') return metrics.status === 'Recebido';
-        if (salesScope === 'month') {
-          const refDate = sale?.saleDate || rec.dueDate;
-          return getMonthKey(refDate) === monthKey || getMonthKey(rec.receivedDate) === monthKey;
-        }
         return true;
       })
       .sort((a, b) => String(a.rec.dueDate).localeCompare(String(b.rec.dueDate)));
@@ -309,6 +312,26 @@ export function FinanceView() {
               <option value="last_12m">Últimos 12 meses</option>
               <option value="month">Por mês</option>
               <option value="anual">Resumo Anual</option>
+            </select>
+          ) : financeSubTab === 'recebimentos' ? (
+            <select
+              aria-label="Período de vendas e recebimentos"
+              value={salesScope}
+              onChange={(e) => setSalesScope(e.target.value)}
+              className="h-9 rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[13px] font-semibold text-brand-black focus:border-brand-accent focus:outline-none cursor-pointer"
+            >
+              <option value="all">Todos os meses</option>
+              <option value="month">Por mês</option>
+            </select>
+          ) : financeSubTab === 'despesas' ? (
+            <select
+              aria-label="Período de despesas"
+              value={expScope}
+              onChange={(e) => setExpScope(e.target.value)}
+              className="h-9 rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[13px] font-semibold text-brand-black focus:border-brand-accent focus:outline-none cursor-pointer"
+            >
+              <option value="all">Todos os meses</option>
+              <option value="month">Por mês</option>
             </select>
           ) : null}
 
@@ -800,59 +823,36 @@ export function FinanceView() {
       {/* SUB-ABA 2: VENDAS E RECEBIMENTOS */}
       {financeSubTab === 'recebimentos' ? (
         <div className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                className="rounded-[6px] border border-brand-stone bg-brand-white px-3 py-1.5 text-[13px] text-brand-black"
-                value={salesScope}
-                onChange={(e) => setSalesScope(e.target.value)}
-              >
-                <option value="all">Todos os meses ({finance.sales.length})</option>
-                <option value="month">Apenas {formatMonthLabel(monthKey)}</option>
-              </select>
-              <select
-                className="rounded-[6px] border border-brand-stone bg-brand-white px-3 py-1.5 text-[13px] text-brand-black"
-                value={recFilter}
-                onChange={(e) => setRecFilter(e.target.value)}
-              >
-                <option value="all">Recebimentos: todos</option>
-                <option value="open">Recebimentos: em aberto</option>
-                <option value="overdue">Recebimentos: vencidos</option>
-                <option value="paid">Recebimentos: recebidos</option>
-              </select>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  setEditingRec(null);
-                  setRecModalOpen(true);
-                }}
-              >
-                <Plus className="h-4 w-4" />
-                Nova parcela
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => {
-                  setEditingSale(null);
-                  setSaleModalOpen(true);
-                }}
-              >
-                <Plus className="h-4 w-4" />
-                Nova venda
-              </Button>
-            </div>
-          </div>
-
           {/* Lista de Recebimentos */}
           <section className="rounded-[8px] border border-brand-stone bg-brand-white overflow-hidden">
-            <div className="border-b border-brand-stone px-4 py-3 flex items-center justify-between">
+            <div className="border-b border-brand-stone px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <h2 className="font-heading text-[15px] font-bold text-brand-black">
                 Recebimentos e parcelas ({filteredReceivables.length})
               </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Filtrar status dos recebimentos"
+                  className="h-8 rounded-[6px] border border-brand-stone bg-brand-white px-2.5 text-[12px] font-medium text-brand-black focus:border-brand-accent focus:outline-none cursor-pointer"
+                  value={recFilter}
+                  onChange={(e) => setRecFilter(e.target.value)}
+                >
+                  <option value="all">Todos</option>
+                  <option value="open">Em aberto</option>
+                  <option value="overdue">Vencidos</option>
+                  <option value="paid">Recebidos</option>
+                </select>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setEditingRec(null);
+                    setRecModalOpen(true);
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Nova parcela
+                </Button>
+              </div>
             </div>
             {filteredReceivables.length === 0 ? (
               <div className="p-6 text-center text-[13px] text-brand-muted">
@@ -1052,17 +1052,11 @@ export function FinanceView() {
 
       {/* SUB-ABA 3: DESPESAS */}
       {financeSubTab === 'despesas' ? (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <select
-              className="rounded-[6px] border border-brand-stone bg-brand-white px-3 py-1.5 text-[13px] text-brand-black"
-              value={expScope}
-              onChange={(e) => setExpScope(e.target.value)}
-            >
-              <option value="all">Todos os meses ({finance.expenses.length})</option>
-              <option value="month">Apenas {formatMonthLabel(monthKey)}</option>
-            </select>
-
+        <section className="rounded-[8px] border border-brand-stone bg-brand-white overflow-hidden">
+          <div className="border-b border-brand-stone px-4 py-3 flex items-center justify-between gap-3">
+            <h2 className="font-heading text-[15px] font-bold text-brand-black">
+              Despesas registradas ({filteredExpenses.length})
+            </h2>
             <Button
               size="sm"
               onClick={() => {
@@ -1070,13 +1064,11 @@ export function FinanceView() {
                 setExpModalOpen(true);
               }}
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-3.5 w-3.5" />
               Nova despesa
             </Button>
           </div>
-
-          <section className="rounded-[8px] border border-brand-stone bg-brand-white overflow-hidden">
-            {filteredExpenses.length === 0 ? (
+          {filteredExpenses.length === 0 ? (
               <div className="p-8 text-center text-[13px] text-brand-muted">
                 Nenhuma despesa registrada neste período.
               </div>
@@ -1166,8 +1158,7 @@ export function FinanceView() {
                 </table>
               </div>
             )}
-          </section>
-        </div>
+        </section>
       ) : null}
 
       {/* SUB-ABA 4: METAS E SERVIÇOS */}
