@@ -22,7 +22,19 @@ import { useCrm } from '../context/CrmContext.jsx';
 import { ImportSpreadsheetModal } from '../components/modals/ImportSpreadsheetModal.jsx';
 import { Button } from '../components/ui/Button.jsx';
 
-const DEFAULT_TRIAGE_FILTERS = { search: '', niche: '', origin: '' };
+const DEFAULT_TRIAGE_FILTERS = { search: '', niche: '', origin: '', channel: '' };
+
+function hasInstagram(c) {
+  return Boolean(getInstagramUrl(c.instagram) || (c.instagram || '').trim());
+}
+
+function hasWebsite(c) {
+  return Boolean(getWebsiteUrl(c.website) || (c.website || '').trim());
+}
+
+function hasWhatsApp(c) {
+  return Boolean(getWhatsAppUrl(c.whatsapp) || (c.whatsapp || '').trim());
+}
 
 export function TriageView() {
   const {
@@ -68,11 +80,38 @@ export function TriageView() {
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }, [triageContacts]);
 
+  const channelCounts = useMemo(() => {
+    let instagram = 0;
+    let website = 0;
+    let context = 0;
+    let whatsapp = 0;
+    let onlyWhatsapp = 0;
+    for (const c of triageContacts) {
+      const ig = hasInstagram(c);
+      const site = hasWebsite(c);
+      const wa = hasWhatsApp(c);
+      if (ig) instagram += 1;
+      if (site) website += 1;
+      if (ig || site) context += 1;
+      if (wa) whatsapp += 1;
+      if (wa && !ig && !site) onlyWhatsapp += 1;
+    }
+    return { instagram, website, context, whatsapp, onlyWhatsapp };
+  }, [triageContacts]);
+
   const filteredContacts = useMemo(() => {
     const q = (filters.search || '').trim().toLowerCase();
-    return triageContacts.filter((c) => {
+    const channelFilter = filters.channel || '';
+    const list = triageContacts.filter((c) => {
       if (filters.niche && (c.niche || '') !== filters.niche) return false;
       if (filters.origin && (c.leadOrigin || '') !== filters.origin) return false;
+      if (channelFilter === 'has_instagram' && !hasInstagram(c)) return false;
+      if (channelFilter === 'has_website' && !hasWebsite(c)) return false;
+      if (channelFilter === 'has_context' && !hasInstagram(c) && !hasWebsite(c)) return false;
+      if (channelFilter === 'has_whatsapp' && !hasWhatsApp(c)) return false;
+      if (channelFilter === 'only_whatsapp' && (!hasWhatsApp(c) || hasInstagram(c) || hasWebsite(c))) {
+        return false;
+      }
       if (q) {
         const hay = [
           c.businessName,
@@ -90,9 +129,23 @@ export function TriageView() {
       }
       return true;
     });
+
+    if (channelFilter) {
+      // Ordena colocando leads mais completos (mais canais disponíveis) no topo
+      return [...list].sort((a, b) => {
+        const scoreA = (hasInstagram(a) ? 1 : 0) + (hasWebsite(a) ? 1 : 0) + (hasWhatsApp(a) ? 1 : 0);
+        const scoreB = (hasInstagram(b) ? 1 : 0) + (hasWebsite(b) ? 1 : 0) + (hasWhatsApp(b) ? 1 : 0);
+        if (scoreB !== scoreA) return scoreB - scoreA;
+        return getContactDisplayName(a).localeCompare(getContactDisplayName(b), 'pt-BR');
+      });
+    }
+
+    return list;
   }, [triageContacts, filters]);
 
-  const hasActiveFilters = Boolean(filters.search || filters.niche || filters.origin);
+  const hasActiveFilters = Boolean(
+    filters.search || filters.niche || filters.origin || filters.channel
+  );
 
   const visibleSelectedIds = useMemo(
     () => filteredContacts.filter((c) => selectedIds.has(c.id)).map((c) => c.id),
@@ -229,12 +282,26 @@ export function TriageView() {
               />
             </div>
 
+            <select
+              aria-label="Filtrar por canal disponível"
+              value={filters.channel || ''}
+              onChange={(e) => updateViewFilter('triagem', { channel: e.target.value })}
+              className="h-10 rounded-[6px] border border-brand-stone bg-brand-white px-2.5 text-[13px] text-brand-black focus:border-brand-black focus:outline-none cursor-pointer"
+            >
+              <option value="">Todos os canais</option>
+              <option value="has_instagram">Com Instagram ({channelCounts.instagram})</option>
+              <option value="has_website">Com Site ({channelCounts.website})</option>
+              <option value="has_context">Instagram ou Site ({channelCounts.context})</option>
+              <option value="has_whatsapp">Com WhatsApp ({channelCounts.whatsapp})</option>
+              <option value="only_whatsapp">Apenas WhatsApp ({channelCounts.onlyWhatsapp})</option>
+            </select>
+
             {availableNiches.length > 0 ? (
               <select
                 aria-label="Filtrar por nicho"
                 value={filters.niche}
                 onChange={(e) => updateViewFilter('triagem', { niche: e.target.value })}
-                className="h-10 rounded-[6px] border border-brand-stone bg-brand-white px-2.5 text-[13px] text-brand-black focus:border-brand-black focus:outline-none"
+                className="h-10 sm:max-w-[200px] rounded-[6px] border border-brand-stone bg-brand-white px-2.5 text-[13px] text-brand-black focus:border-brand-black focus:outline-none cursor-pointer"
               >
                 <option value="">Todos os nichos</option>
                 {availableNiches.map((n) => (
@@ -250,7 +317,7 @@ export function TriageView() {
                 aria-label="Filtrar por origem"
                 value={filters.origin}
                 onChange={(e) => updateViewFilter('triagem', { origin: e.target.value })}
-                className="h-10 rounded-[6px] border border-brand-stone bg-brand-white px-2.5 text-[13px] text-brand-black focus:border-brand-black focus:outline-none"
+                className="h-10 sm:max-w-[210px] rounded-[6px] border border-brand-stone bg-brand-white px-2.5 text-[13px] text-brand-black focus:border-brand-black focus:outline-none cursor-pointer"
               >
                 <option value="">Todas as origens</option>
                 {availableOrigins.map((o) => (

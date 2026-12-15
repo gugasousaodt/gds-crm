@@ -9,7 +9,7 @@ import { supabaseRepository } from '../persistence/supabaseRepository.js';
 const CrmContext = createContext(null);
 
 const INITIAL_FILTERS = {
-  triagem: { search: '', niche: '', origin: '' },
+  triagem: { search: '', niche: '', origin: '', channel: '' },
   prospeccao: { search: '', stage: '', niche: '', channel: '', dateFilter: '', customDate: '' },
   clientes: { search: '', stage: '', niche: '', channel: '', dateFilter: '', customDate: '' },
   encerrados: {
