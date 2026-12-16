@@ -15,7 +15,11 @@ import { describeDueDate, formatLocalDateLong, getLocalDateString } from '../dom
 import { getOverdueReceivablesSummary } from '../domain/finance.js';
 import { formatBRL, getContactDisplayName, getContactSecondaryName } from '../domain/formatters.js';
 import { useCrm } from '../context/CrmContext.jsx';
-import { CompleteActionModal, RescheduleModal } from '../components/modals/ActionModals.jsx';
+import {
+  CloseContactModal,
+  CompleteActionModal,
+  RescheduleModal,
+} from '../components/modals/ActionModals.jsx';
 import { Button } from '../components/ui/Button.jsx';
 
 function QueueRow({
@@ -124,6 +128,8 @@ export function TodayView() {
   const [showUnplanned, setShowUnplanned] = useState(false);
   const [completingContact, setCompletingContact] = useState(null);
   const [reschedulingContact, setReschedulingContact] = useState(null);
+  const [closingContact, setClosingContact] = useState(null);
+  const [closingInitialNote, setClosingInitialNote] = useState('');
 
   const todayYmd = getLocalDateString();
   const todayLong = formatLocalDateLong(new Date());
@@ -426,12 +432,28 @@ export function TodayView() {
         onOpenChange={(open) => {
           if (!open) setCompletingContact(null);
         }}
+        onRequestCloseContact={(targetContact, noteText) => {
+          setCompletingContact(null);
+          setClosingInitialNote(noteText || '');
+          setClosingContact(targetContact);
+        }}
       />
       <RescheduleModal
         contact={reschedulingContact}
         open={Boolean(reschedulingContact)}
         onOpenChange={(open) => {
           if (!open) setReschedulingContact(null);
+        }}
+      />
+      <CloseContactModal
+        contact={closingContact}
+        open={Boolean(closingContact)}
+        initialNote={closingInitialNote}
+        onOpenChange={(open) => {
+          if (!open) {
+            setClosingContact(null);
+            setClosingInitialNote('');
+          }
         }}
       />
     </div>

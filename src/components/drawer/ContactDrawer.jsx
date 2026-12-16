@@ -212,6 +212,7 @@ export function ContactDrawer() {
   const [saleModalOpen, setSaleModalOpen] = useState(false);
   const [upsellModalOpen, setUpsellModalOpen] = useState(false);
   const [closeModalOpen, setCloseModalOpen] = useState(false);
+  const [closeInitialNote, setCloseInitialNote] = useState('');
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
 
   const drawerRef = useRef(null);
@@ -1879,6 +1880,11 @@ export function ContactDrawer() {
         contact={selectedContact}
         open={completeModalOpen}
         onOpenChange={setCompleteModalOpen}
+        onRequestCloseContact={(_, noteText) => {
+          setCompleteModalOpen(false);
+          setCloseInitialNote(noteText || '');
+          setCloseModalOpen(true);
+        }}
       />
       <RescheduleModal
         contact={selectedContact}
@@ -1893,7 +1899,11 @@ export function ContactDrawer() {
       <CloseContactModal
         contact={selectedContact}
         open={closeModalOpen}
-        onOpenChange={setCloseModalOpen}
+        initialNote={closeInitialNote}
+        onOpenChange={(open) => {
+          setCloseModalOpen(open);
+          if (!open) setCloseInitialNote('');
+        }}
         onRequestDelete={() => setDeleteModalOpen(true)}
       />
       <DeleteContactModal

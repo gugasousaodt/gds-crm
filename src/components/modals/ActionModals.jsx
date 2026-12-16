@@ -17,7 +17,13 @@ import { Button } from '../ui/Button.jsx';
 import { ComboInput } from '../ui/ComboInput.jsx';
 import { ModalDialog } from '../ui/Dialog.jsx';
 
-export function CompleteActionModal({ contact, open, onOpenChange, onSuccess }) {
+export function CompleteActionModal({
+  contact,
+  open,
+  onOpenChange,
+  onSuccess,
+  onRequestCloseContact,
+}) {
   const { completeNextAction } = useCrm();
   const [completionNote, setCompletionNote] = useState('');
   const [nextAction, setNextAction] = useState('');
@@ -156,13 +162,30 @@ export function CompleteActionModal({ contact, open, onOpenChange, onSuccess }) 
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-brand-stone pt-4">
-          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={submitting}>
-            Cancelar
-          </Button>
-          <Button type="submit" variant="primary" disabled={submitting}>
-            {submitting ? 'Registrando...' : 'Confirmar conclusão'}
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-brand-stone pt-4">
+          {onRequestCloseContact && contact.group !== WALLETS.CLOSED ? (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => {
+                onOpenChange(false);
+                onRequestCloseContact(contact, completionNote.trim());
+              }}
+              className="rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-status-error hover:bg-[#FCECEB] cursor-pointer transition-colors"
+            >
+              Encerrar contato
+            </button>
+          ) : (
+            <span />
+          )}
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={submitting}>
+              Cancelar
+            </Button>
+            <Button type="submit" variant="primary" disabled={submitting}>
+              {submitting ? 'Registrando...' : 'Confirmar conclusão'}
+            </Button>
+          </div>
         </div>
       </form>
     </ModalDialog>
@@ -652,7 +675,14 @@ export function CloseSaleModal({ contact, open, onOpenChange, onSuccess }) {
   );
 }
 
-export function CloseContactModal({ contact, open, onOpenChange, onSuccess, onRequestDelete }) {
+export function CloseContactModal({
+  contact,
+  open,
+  onOpenChange,
+  onSuccess,
+  onRequestDelete,
+  initialNote = '',
+}) {
   const { closeContactAction } = useCrm();
   const defaultType =
     contact?.group === WALLETS.CLIENTS ? CLOSURE_TYPES.COMPLETED_ENDED : CLOSURE_TYPES.LOST;
@@ -669,11 +699,11 @@ export function CloseContactModal({ contact, open, onOpenChange, onSuccess, onRe
         contact.group === WALLETS.CLIENTS ? CLOSURE_TYPES.COMPLETED_ENDED : CLOSURE_TYPES.LOST
       );
       setClosureReason('');
-      setClosureNote('');
+      setClosureNote(initialNote || '');
       setDoNotContact(Boolean(contact.doNotContact));
       setError('');
     }
-  }, [open, contact]);
+  }, [open, contact, initialNote]);
 
   if (!contact) return null;
 
