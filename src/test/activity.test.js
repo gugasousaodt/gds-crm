@@ -79,4 +79,39 @@ describe('Atividade Diária Comercial', () => {
     expect(onlyPsic.totals.totalActions).toBe(3);
     expect(onlyPsic.totals.previews).toBe(0);
   });
+
+  it('contabiliza mudanças de etapa para Follow Up 1/2 e reagendamentos na atividade do dia', () => {
+    const customStageEvents = [
+      {
+        id: 'sc1',
+        contactId: 'c1',
+        type: EVENT_TYPES.STAGE_CHANGE,
+        occurredAt: '2026-12-17T18:10:00.000Z',
+        dateProven: true,
+        summary: 'Etapa alterada de Abordado para Follow Up 1',
+        meta: { toStage: 'Follow Up 1' },
+      },
+      {
+        id: 'sc2',
+        contactId: 'c1',
+        type: EVENT_TYPES.STAGE_CHANGE,
+        occurredAt: '2026-12-17T18:20:00.000Z',
+        dateProven: true,
+        summary: 'Etapa alterada de Follow Up 1 para Follow Up 2',
+        meta: { toStage: 'Follow Up 2' },
+      },
+      {
+        id: 'rs1',
+        contactId: 'c1',
+        type: EVENT_TYPES.ACTION_RESCHEDULED,
+        occurredAt: '2026-12-17T18:30:00.000Z',
+        dateProven: true,
+        summary: 'Retorno reagendado para 21/12/2026',
+      },
+    ];
+
+    const today = computeTodayActivitySummary(contacts, customStageEvents, '2026-12-17');
+    expect(today.followups).toBe(2);
+    expect(today.totalActions).toBe(3);
+  });
 });

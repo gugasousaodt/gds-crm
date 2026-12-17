@@ -194,6 +194,8 @@ export function computeIndicators(
 const TRACKED_ACTIVITY_TYPES = new Set([
   EVENT_TYPES.FIRST_APPROACH,
   EVENT_TYPES.ACTION_COMPLETED,
+  EVENT_TYPES.ACTION_RESCHEDULED,
+  EVENT_TYPES.STAGE_CHANGE,
   EVENT_TYPES.RESPONSE,
   EVENT_TYPES.INTEREST,
   EVENT_TYPES.PREVIEW_SENT,
@@ -202,6 +204,31 @@ const TRACKED_ACTIVITY_TYPES = new Set([
   EVENT_TYPES.CLOSED_LOST,
   EVENT_TYPES.CLOSED_ENDED,
 ]);
+
+function normalizeStageLabel(raw) {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function classifyStageChangeEvent(ev) {
+  const stageText = normalizeStageLabel(ev.meta?.toStage || ev.summary || '');
+  if (
+    stageText.includes('follow') ||
+    stageText.includes('break up') ||
+    stageText.includes('breakup') ||
+    stageText.includes('retomada') ||
+    stageText.includes('retorno')
+  ) {
+    return 'followup';
+  }
+  if (stageText.includes('negocia') || stageText.includes('conversa') || stageText.includes('interess')) {
+    return 'response';
+  }
+  return 'other';
+}
 
 function makeEmptyDayActivity(dateYmd) {
   return {
@@ -265,7 +292,11 @@ export function computeDailyActivity(
     const applyEvent = (bucket) => {
       if (ev.type === EVENT_TYPES.FIRST_APPROACH) bucket.approaches += 1;
       else if (ev.type === EVENT_TYPES.ACTION_COMPLETED) bucket.followups += 1;
-      else if (ev.type === EVENT_TYPES.RESPONSE || ev.type === EVENT_TYPES.INTEREST) {
+      else if (ev.type === EVENT_TYPES.STAGE_CHANGE) {
+        const kind = classifyStageChangeEvent(ev);
+        if (kind === 'followup') bucket.followups += 1;
+        else if (kind === 'response') bucket.responses += 1;
+      } else if (ev.type === EVENT_TYPES.RESPONSE || ev.type === EVENT_TYPES.INTEREST) {
         bucket.responses += 1;
       } else if (ev.type === EVENT_TYPES.PREVIEW_SENT) bucket.previews += 1;
       else if (ev.type === EVENT_TYPES.PROPOSAL_SENT) bucket.proposals += 1;
