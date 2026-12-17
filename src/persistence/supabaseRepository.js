@@ -922,6 +922,27 @@ export const supabaseRepository = {
     };
   },
 
+  async savePreferences(nextPreferences) {
+    const client = requireClient();
+    const settings = await fetchSettings();
+    const nowIso = new Date().toISOString();
+    const merged = nextPreferences && typeof nextPreferences === 'object' ? nextPreferences : {};
+
+    const { error } = await client.from('crm_user_settings').upsert(
+      {
+        custom_stages: settings.customStages,
+        preferences: merged,
+        meta: settings.meta,
+        updated_at: nowIso,
+      },
+      { onConflict: 'user_id' }
+    );
+    if (error) throw new Error(error.message);
+
+    broadcastRemoteChange({ type: 'settings_updated', key: 'preferences' });
+    return merged;
+  },
+
   async exportBackup() {
     const state = await this.loadAll();
     const nowIso = new Date().toISOString();

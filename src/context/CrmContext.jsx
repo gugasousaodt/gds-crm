@@ -468,6 +468,19 @@ export function CrmProvider({
     setActiveView('financeiro');
   }, []);
 
+  const updatePreferences = useCallback(
+    async (patch, toastMessage = 'Preferências salvas.') => {
+      const next = { ...(preferences || {}), ...(patch || {}) };
+      const saved = await repo.savePreferences(next);
+      setPreferences(saved);
+      if (toastMessage) {
+        showToast(toastMessage, 'success');
+      }
+      return saved;
+    },
+    [preferences, repo, showToast]
+  );
+
   const saveProduct = useCallback(
     async (product, initialPrice = null) => {
       const res = await repo.saveProduct(product, initialPrice);
@@ -796,6 +809,7 @@ export function CrmProvider({
       deleteCustomStage,
       exportBackupJson,
       restoreBackupData,
+      updatePreferences,
       saveProduct,
       deleteProduct,
       saveProductPrice,
@@ -865,6 +879,7 @@ export function CrmProvider({
       deleteCustomStage,
       exportBackupJson,
       restoreBackupData,
+      updatePreferences,
       saveProduct,
       deleteProduct,
       saveProductPrice,

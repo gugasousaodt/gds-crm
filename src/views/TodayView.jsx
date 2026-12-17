@@ -8,12 +8,16 @@ import {
   ChevronRight,
   Clock,
   Plus,
+  Target,
 } from 'lucide-react';
 import { EVENT_LABELS, WALLETS } from '../domain/constants.js';
 import { getTodayQueues } from '../domain/contacts.js';
 import { describeDueDate, formatLocalDateLong, getLocalDateString } from '../domain/dates.js';
 import { getOverdueReceivablesSummary } from '../domain/finance.js';
-import { computeTodayActivitySummary } from '../domain/indicators.js';
+import {
+  computeApproachGoalProgress,
+  computeTodayActivitySummary,
+} from '../domain/indicators.js';
 import { formatBRL, getContactDisplayName, getContactSecondaryName } from '../domain/formatters.js';
 import { useCrm } from '../context/CrmContext.jsx';
 import {
@@ -22,6 +26,7 @@ import {
   RescheduleModal,
 } from '../components/modals/ActionModals.jsx';
 import { Button } from '../components/ui/Button.jsx';
+import { ModalDialog } from '../components/ui/Dialog.jsx';
 
 function QueueRow({
   contact,
@@ -120,6 +125,8 @@ export function TodayView() {
     contacts,
     events,
     finance,
+    preferences,
+    updatePreferences,
     selectedContactId,
     openContact,
     setQuickLeadOpen,
@@ -129,6 +136,10 @@ export function TodayView() {
 
   const [showUnplanned, setShowUnplanned] = useState(false);
   const [showTodayDone, setShowTodayDone] = useState(false);
+  const [goalModalOpen, setGoalModalOpen] = useState(false);
+  const [dailyGoalDraft, setDailyGoalDraft] = useState('');
+  const [weeklyGoalDraft, setWeeklyGoalDraft] = useState('');
+  const [savingGoal, setSavingGoal] = useState(false);
   const [completingContact, setCompletingContact] = useState(null);
   const [reschedulingContact, setReschedulingContact] = useState(null);
   const [closingContact, setClosingContact] = useState(null);
@@ -151,6 +162,41 @@ export function TodayView() {
     () => computeTodayActivitySummary(contacts, events, todayYmd),
     [contacts, events, todayYmd]
   );
+
+  const dailyApproachGoal = Number(preferences?.dailyApproachGoal) || 0;
+  const weeklyApproachGoal = Number(preferences?.weeklyApproachGoal) || 0;
+
+  const approachGoalProgress = useMemo(
+    () =>
+      computeApproachGoalProgress(contacts, events, {
+        dailyGoal: dailyApproachGoal,
+        weeklyGoal: weeklyApproachGoal,
+        todayYmd,
+      }),
+    [contacts, events, dailyApproachGoal, weeklyApproachGoal, todayYmd]
+  );
+
+  const handleOpenGoalModal = () => {
+    setDailyGoalDraft(dailyApproachGoal > 0 ? String(dailyApproachGoal) : '');
+    setWeeklyGoalDraft(weeklyApproachGoal > 0 ? String(weeklyApproachGoal) : '');
+    setGoalModalOpen(true);
+  };
+
+  const handleSaveApproachGoals = async (e) => {
+    e.preventDefault();
+    setSavingGoal(true);
+    try {
+      const nextDaily = Math.max(0, Math.round(Number(dailyGoalDraft) || 0));
+      const nextWeekly = Math.max(0, Math.round(Number(weeklyGoalDraft) || 0));
+      await updatePreferences(
+        { dailyApproachGoal: nextDaily, weeklyApproachGoal: nextWeekly },
+        'Meta de abordagens atualizada.'
+      );
+      setGoalModalOpen(false);
+    } finally {
+      setSavingGoal(false);
+    }
+  };
 
   const isBrandNew = contacts.length === 0;
   const isQueueEmpty = overdue.length === 0 && dueToday.length === 0;
@@ -198,11 +244,11 @@ export function TodayView() {
         </div>
       ) : null}
 
-      {/* Faixa compacta: Realizado hoje */}
+      {/* Faixa compacta: Realizado hoje + Meta de abordagens */}
       {!isBrandNew ? (
         <section
           aria-label="Realizado hoje"
-          className="rounded-[8px] border border-brand-stone bg-brand-white px-4 py-3"
+          className="rounded-[8px] border border-brand-stone bg-brand-white px-4 py-3 space-y-2.5"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13px]">
@@ -211,6 +257,7 @@ export function TodayView() {
                 Abordagens:{' '}
                 <strong className="font-semibold text-brand-black">
                   {todayActivity.approaches}
+                  {approachGoalProgress.dailyGoal > 0 ? ` / ${approachGoalProgress.dailyGoal}` : ''}
                 </strong>
               </span>
               <span className="tabular-nums text-brand-graphite">
@@ -239,21 +286,104 @@ export function TodayView() {
               </span>
             </div>
 
-            {todayActivity.totalActions > 0 ? (
+            <div className="flex items-center gap-3 shrink-0">
               <button
                 type="button"
-                onClick={() => setShowTodayDone((v) => !v)}
-                className="inline-flex items-center gap-1 text-[12px] font-semibold text-brand-accent hover:underline cursor-pointer"
+                onClick={handleOpenGoalModal}
+                className="inline-flex items-center gap-1 rounded-[5px] border border-brand-stone px-2 py-1 text-[12px] font-medium text-brand-graphite hover:bg-brand-ivory hover:text-brand-black cursor-pointer"
               >
-                <span>{showTodayDone ? 'Ocultar resumo' : 'Ver resumo'}</span>
-                {showTodayDone ? (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronRight className="h-3.5 w-3.5" />
-                )}
+                <Target className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>{dailyApproachGoal > 0 || weeklyApproachGoal > 0 ? 'Editar meta' : 'Definir meta'}</span>
               </button>
-            ) : null}
+
+              {todayActivity.totalActions > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowTodayDone((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[12px] font-semibold text-brand-accent hover:underline cursor-pointer"
+                >
+                  <span>{showTodayDone ? 'Ocultar resumo' : 'Ver resumo'}</span>
+                  {showTodayDone ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              ) : null}
+            </div>
           </div>
+
+          {approachGoalProgress.dailyGoal > 0 || approachGoalProgress.weeklyGoal > 0 ? (
+            <div className="border-t border-brand-stone/60 pt-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  {approachGoalProgress.dailyGoal > 0 ? (
+                    approachGoalProgress.dailyMet ? (
+                      <span className="inline-flex items-center rounded-[4px] border border-[#C5E3D1] bg-[#E8F4ED] px-2 py-0.5 font-semibold text-[#1D6A40]">
+                        Meta de abordagens de hoje batida ({approachGoalProgress.todayCount}/
+                        {approachGoalProgress.dailyGoal})
+                      </span>
+                    ) : (
+                      <span className="text-brand-graphite">
+                        <strong className="font-semibold text-brand-accent">
+                          {approachGoalProgress.dailyRemaining === 1
+                            ? 'Falta 1 abordagem'
+                            : `Faltam ${approachGoalProgress.dailyRemaining} abordagens`}
+                        </strong>{' '}
+                        para bater a meta de hoje.
+                      </span>
+                    )
+                  ) : null}
+
+                  {approachGoalProgress.dailyGoal > 0 && !approachGoalProgress.dailyMet ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveView('triagem')}
+                      className="font-semibold text-brand-black underline-offset-2 hover:underline cursor-pointer"
+                    >
+                      Ir para Triagem
+                    </button>
+                  ) : null}
+                </div>
+
+                {approachGoalProgress.weeklyGoal > 0 ? (
+                  <span
+                    className={`tabular-nums ${
+                      approachGoalProgress.weeklyMet
+                        ? 'font-semibold text-[#1D6A40]'
+                        : 'text-brand-muted'
+                    }`}
+                  >
+                    Semana (seg a dom):{' '}
+                    <strong className="text-brand-black">
+                      {approachGoalProgress.weekCount} / {approachGoalProgress.weeklyGoal}
+                    </strong>
+                    {approachGoalProgress.weeklyMet
+                      ? ' (batida)'
+                      : ` (faltam ${approachGoalProgress.weeklyRemaining})`}
+                  </span>
+                ) : null}
+              </div>
+
+              {approachGoalProgress.dailyGoal > 0 ? (
+                <div
+                  className="h-1.5 w-full overflow-hidden rounded-full bg-brand-ivory"
+                  role="progressbar"
+                  aria-label="Progresso da meta diária de abordagens"
+                  aria-valuenow={approachGoalProgress.todayCount}
+                  aria-valuemin={0}
+                  aria-valuemax={approachGoalProgress.dailyGoal}
+                >
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      approachGoalProgress.dailyMet ? 'bg-[#1D6A40]' : 'bg-brand-accent'
+                    }`}
+                    style={{ width: `${Math.round(approachGoalProgress.dailyPct * 100)}%` }}
+                  />
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
           {showTodayDone && todayActivity.items.length > 0 ? (
             <ul className="mt-3 divide-y divide-brand-stone/60 border-t border-brand-stone pt-2">
@@ -562,6 +692,66 @@ export function TodayView() {
           }
         }}
       />
+
+      <ModalDialog
+        open={goalModalOpen}
+        onOpenChange={setGoalModalOpen}
+        title="Meta de abordagens"
+        description="Defina seu ritmo diário e semanal (segunda a domingo) para acompanhar o progresso direto na tela Hoje."
+        maxWidthClass="max-w-[440px]"
+      >
+        <form onSubmit={handleSaveApproachGoals} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="goal-daily-approaches"
+                className="block text-[12px] font-medium text-brand-graphite mb-1"
+              >
+                Meta diária (abordagens)
+              </label>
+              <input
+                id="goal-daily-approaches"
+                type="number"
+                min="0"
+                step="1"
+                value={dailyGoalDraft}
+                onChange={(e) => setDailyGoalDraft(e.target.value)}
+                placeholder="Ex.: 10"
+                className="h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] tabular-nums text-brand-black focus:border-brand-accent focus:outline-none"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="goal-weekly-approaches"
+                className="block text-[12px] font-medium text-brand-graphite mb-1"
+              >
+                Meta semanal (seg a dom)
+              </label>
+              <input
+                id="goal-weekly-approaches"
+                type="number"
+                min="0"
+                step="1"
+                value={weeklyGoalDraft}
+                onChange={(e) => setWeeklyGoalDraft(e.target.value)}
+                placeholder="Ex.: 50"
+                className="h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] tabular-nums text-brand-black focus:border-brand-accent focus:outline-none"
+              />
+            </div>
+          </div>
+          <p className="text-[12px] text-brand-muted">
+            Deixe 0 ou vazio para ocultar a meta correspondente.
+          </p>
+          <div className="flex justify-end gap-2 border-t border-brand-stone pt-3">
+            <Button type="button" variant="secondary" onClick={() => setGoalModalOpen(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={savingGoal}>
+              {savingGoal ? 'Salvando...' : 'Salvar meta'}
+            </Button>
+          </div>
+        </form>
+      </ModalDialog>
     </div>
   );
 }

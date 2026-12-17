@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { EVENT_TYPES } from '../domain/constants.js';
-import { computeDailyActivity, computeTodayActivitySummary } from '../domain/indicators.js';
+import {
+  computeApproachGoalProgress,
+  computeDailyActivity,
+  computeTodayActivitySummary,
+  getWeekRangeMondayToSunday,
+} from '../domain/indicators.js';
 
 describe('Atividade Diária Comercial', () => {
   const contacts = [
@@ -113,5 +118,37 @@ describe('Atividade Diária Comercial', () => {
     const today = computeTodayActivitySummary(contacts, customStageEvents, '2026-12-17');
     expect(today.followups).toBe(2);
     expect(today.totalActions).toBe(3);
+  });
+
+  it('calcula semana de segunda a domingo e progresso de meta diária e semanal de abordagens', () => {
+    // 2026-12-17 é quinta-feira -> segunda 2026-12-14 a domingo 2026-12-20
+    expect(getWeekRangeMondayToSunday('2026-12-17')).toEqual({
+      start: '2026-12-14',
+      end: '2026-12-20',
+    });
+    // 2026-12-20 é domingo -> ainda mesma semana
+    expect(getWeekRangeMondayToSunday('2026-12-20')).toEqual({
+      start: '2026-12-14',
+      end: '2026-12-20',
+    });
+
+    const weekEvents = [
+      { id: 'w1', contactId: 'c1', type: EVENT_TYPES.FIRST_APPROACH, occurredAt: '2026-12-14T13:00:00.000Z', dateProven: true },
+      { id: 'w2', contactId: 'c2', type: EVENT_TYPES.FIRST_APPROACH, occurredAt: '2026-12-15T13:00:00.000Z', dateProven: true },
+      { id: 'w3', contactId: 'c1', type: EVENT_TYPES.FIRST_APPROACH, occurredAt: '2026-12-17T13:00:00.000Z', dateProven: true },
+      { id: 'prev_week', contactId: 'c1', type: EVENT_TYPES.FIRST_APPROACH, occurredAt: '2026-12-13T13:00:00.000Z', dateProven: true },
+    ];
+
+    const progress = computeApproachGoalProgress(contacts, weekEvents, {
+      dailyGoal: 5,
+      weeklyGoal: 20,
+      todayYmd: '2026-12-17',
+    });
+
+    expect(progress.todayCount).toBe(1);
+    expect(progress.dailyRemaining).toBe(4);
+    expect(progress.dailyMet).toBe(false);
+    expect(progress.weekCount).toBe(3);
+    expect(progress.weeklyRemaining).toBe(17);
   });
 });

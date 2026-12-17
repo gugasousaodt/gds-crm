@@ -1,5 +1,11 @@
 import { EVENT_TYPES } from './constants.js';
-import { getDateRangeForPeriod, getEventLocalDate, getLocalDateString } from './dates.js';
+import {
+  addLocalDays,
+  getDateRangeForPeriod,
+  getEventLocalDate,
+  getLocalDateString,
+  parseLocalDate,
+} from './dates.js';
 
 function isDateInRange(ymd, start, end) {
   if (!ymd) return false;
@@ -343,4 +349,54 @@ export function computeTodayActivitySummary(
     todayYmd,
   });
   return result.days[0] || makeEmptyDayActivity(todayYmd);
+}
+
+/**
+ * Retorna o intervalo segunda-feira a domingo da semana contendo todayYmd.
+ */
+export function getWeekRangeMondayToSunday(todayYmd = getLocalDateString()) {
+  const date = parseLocalDate(todayYmd) || new Date();
+  const dayOfWeek = date.getDay(); // 0 domingo, 1 segunda, ..., 6 sábado
+  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  const start = addLocalDays(todayYmd, diffToMonday);
+  const end = addLocalDays(start, 6);
+  return { start, end };
+}
+
+export function computeApproachGoalProgress(
+  contacts = [],
+  events = [],
+  { dailyGoal = 0, weeklyGoal = 0, todayYmd = getLocalDateString() } = {}
+) {
+  const cleanDailyGoal = Math.max(0, Math.round(Number(dailyGoal) || 0));
+  const cleanWeeklyGoal = Math.max(0, Math.round(Number(weeklyGoal) || 0));
+
+  const todaySummary = computeTodayActivitySummary(contacts, events, todayYmd);
+  const weekRange = getWeekRangeMondayToSunday(todayYmd);
+  const weekActivity = computeDailyActivity(contacts, events, {
+    periodKey: 'custom',
+    customStart: weekRange.start,
+    customEnd: weekRange.end,
+    todayYmd,
+  });
+
+  const todayCount = todaySummary.approaches;
+  const weekCount = weekActivity.totals.approaches;
+
+  const dailyRemaining = Math.max(cleanDailyGoal - todayCount, 0);
+  const weeklyRemaining = Math.max(cleanWeeklyGoal - weekCount, 0);
+
+  return {
+    dailyGoal: cleanDailyGoal,
+    weeklyGoal: cleanWeeklyGoal,
+    todayCount,
+    dailyRemaining,
+    dailyMet: cleanDailyGoal > 0 && todayCount >= cleanDailyGoal,
+    dailyPct: cleanDailyGoal > 0 ? Math.min(1, todayCount / cleanDailyGoal) : 0,
+    weekCount,
+    weeklyRemaining,
+    weeklyMet: cleanWeeklyGoal > 0 && weekCount >= cleanWeeklyGoal,
+    weeklyPct: cleanWeeklyGoal > 0 ? Math.min(1, weekCount / cleanWeeklyGoal) : 0,
+    weekRange,
+  };
 }
