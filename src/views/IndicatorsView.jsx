@@ -1,9 +1,13 @@
-import { useMemo } from 'react';
-import { computeIndicators } from '../domain/indicators.js';
-import { formatBRL, formatPercent } from '../domain/formatters.js';
+import { useMemo, useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { EVENT_LABELS } from '../domain/constants.js';
+import { formatLocalDateShort } from '../domain/dates.js';
+import { computeDailyActivity, computeIndicators } from '../domain/indicators.js';
+import { formatBRL, formatPercent, getContactDisplayName } from '../domain/formatters.js';
 import { useCrm } from '../context/CrmContext.jsx';
 
 const PERIOD_OPTIONS = [
+  { key: 'today', label: 'Hoje' },
   { key: '7d', label: 'Últimos 7 dias' },
   { key: '30d', label: 'Últimos 30 dias' },
   { key: 'month', label: 'Este mês' },
@@ -13,8 +17,10 @@ const PERIOD_OPTIONS = [
 ];
 
 export function IndicatorsView() {
-  const { contacts, events, filtersByView, updateViewFilter } = useCrm();
+  const { contacts, events, filtersByView, updateViewFilter, openContact } = useCrm();
   const filters = filtersByView.indicadores;
+  const [activeTab, setActiveTab] = useState('funil'); // 'funil' | 'atividade'
+  const [expandedDate, setExpandedDate] = useState(null);
 
   const availableNiches = useMemo(() => {
     const set = new Set();
@@ -35,6 +41,18 @@ export function IndicatorsView() {
   const result = useMemo(
     () =>
       computeIndicators(contacts, events, {
+        periodKey: filters.periodKey,
+        customStart: filters.customStart,
+        customEnd: filters.customEnd,
+        niche: filters.niche,
+        channel: filters.channel,
+      }),
+    [contacts, events, filters]
+  );
+
+  const activity = useMemo(
+    () =>
+      computeDailyActivity(contacts, events, {
         periodKey: filters.periodKey,
         customStart: filters.customStart,
         customEnd: filters.customEnd,
@@ -82,12 +100,40 @@ export function IndicatorsView() {
   return (
     <div className="space-y-6">
       {/* Cabeçalho */}
-      <header className="border-b border-brand-stone pb-5">
-        <h1 className="page-title">Indicadores</h1>
-        <p className="mt-1.5 max-w-[72ch] text-[14px] text-brand-muted">
-          Critério de coorte: considera os leads cuja primeira abordagem ocorreu no período
-          escolhido, contando cada lead uma única vez por marco, incluindo resultados posteriores.
-        </p>
+      <header className="flex flex-col gap-4 border-b border-brand-stone pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="page-title">Indicadores</h1>
+          <p className="mt-1.5 max-w-[72ch] text-[14px] text-brand-muted">
+            {activeTab === 'funil'
+              ? 'Critério de coorte: considera os leads cuja primeira abordagem ocorreu no período escolhido, contando cada lead uma única vez por marco, incluindo resultados posteriores.'
+              : 'Registro operacional dia a dia: contabiliza todas as abordagens, follow-ups concluídos, respostas, prévias, propostas e vendas executados em cada data.'}
+          </p>
+        </div>
+
+        <div className="inline-flex rounded-[6px] border border-brand-stone bg-brand-white p-0.5 self-start sm:self-end shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab('funil')}
+            className={`rounded-[4px] px-3 py-1.5 text-[12px] font-semibold cursor-pointer ${
+              activeTab === 'funil'
+                ? 'bg-brand-black text-brand-ivory'
+                : 'text-brand-graphite hover:text-brand-black'
+            }`}
+          >
+            Funil de conversão
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('atividade')}
+            className={`rounded-[4px] px-3 py-1.5 text-[12px] font-semibold cursor-pointer ${
+              activeTab === 'atividade'
+                ? 'bg-brand-black text-brand-ivory'
+                : 'text-brand-graphite hover:text-brand-black'
+            }`}
+          >
+            Atividade diária
+          </button>
+        </div>
       </header>
 
       {/* Filtros */}
@@ -200,8 +246,10 @@ export function IndicatorsView() {
         </div>
       </section>
 
-      {/* Funil editorial de volume */}
-      <section aria-label="Volume do funil comercial">
+      {activeTab === 'funil' ? (
+        <>
+          {/* Funil editorial de volume */}
+          <section aria-label="Volume do funil comercial">
         <div className="overflow-hidden rounded-[8px] border border-brand-stone bg-brand-white">
           <div className="grid grid-cols-2 divide-x divide-y divide-brand-stone sm:grid-cols-3 lg:grid-cols-6 lg:divide-y-0">
             {funnelItems.map((item) => (
@@ -380,6 +428,186 @@ export function IndicatorsView() {
           ) : null}
         </aside>
       ) : null}
+        </>
+      ) : (
+        <div className="space-y-6">
+          {/* Resumo operacional do período */}
+          <section aria-label="Totais de atividade no período">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              {[
+                { label: 'Abordagens', value: activity.totals.approaches },
+                { label: 'Follow-ups', value: activity.totals.followups },
+                { label: 'Respostas', value: activity.totals.responses },
+                {
+                  label: 'Prévias / Propostas',
+                  value: activity.totals.previews + activity.totals.proposals,
+                },
+                { label: 'Vendas', value: activity.totals.sales },
+                {
+                  label: 'Média / dia ativo',
+                  value: activity.avgActionsPerActiveDay.toLocaleString('pt-BR', {
+                    maximumFractionDigits: 1,
+                  }),
+                },
+              ].map((card) => (
+                <div
+                  key={card.label}
+                  className="rounded-[8px] border border-brand-stone bg-brand-white p-4"
+                >
+                  <div className="editorial-label text-[11px] text-brand-muted">{card.label}</div>
+                  <div className="mt-1.5 font-heading text-[26px] font-extrabold tabular-nums text-brand-black">
+                    {card.value}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Tabela dia a dia */}
+          <section
+            aria-label="Atividade dia a dia"
+            className="rounded-[8px] border border-brand-stone bg-brand-white overflow-hidden"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-stone px-4 py-3">
+              <div>
+                <h2 className="font-heading text-[15px] font-bold text-brand-black">
+                  Atividade dia a dia ({activity.activeDays}{' '}
+                  {activity.activeDays === 1 ? 'dia ativo' : 'dias ativos'})
+                </h2>
+                <p className="text-[12px] text-brand-muted">
+                  Clique em qualquer dia para ver os contatos e ações executadas naquela data.
+                </p>
+              </div>
+              <span className="text-[12px] font-semibold tabular-nums text-brand-black">
+                Total: {activity.totals.totalActions}{' '}
+                {activity.totals.totalActions === 1 ? 'ação' : 'ações'}
+              </span>
+            </div>
+
+            {activity.days.length === 0 ? (
+              <div className="p-8 text-center text-[13px] text-brand-muted">
+                Nenhuma atividade comercial registrada neste período com os filtros atuais.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[13px]">
+                  <thead className="border-b border-brand-stone bg-brand-ivory/60 text-[11px] uppercase tracking-[0.05em] text-brand-muted">
+                    <tr>
+                      <th className="px-4 py-2.5 font-semibold">Data</th>
+                      <th className="px-3 py-2.5 font-semibold text-right">Abordagens</th>
+                      <th className="px-3 py-2.5 font-semibold text-right">Follow-ups</th>
+                      <th className="px-3 py-2.5 font-semibold text-right">Respostas</th>
+                      <th className="px-3 py-2.5 font-semibold text-right">Prévias</th>
+                      <th className="px-3 py-2.5 font-semibold text-right">Propostas</th>
+                      <th className="px-3 py-2.5 font-semibold text-right">Vendas</th>
+                      <th className="px-3 py-2.5 font-semibold text-right">Encerrados</th>
+                      <th className="px-4 py-2.5 font-semibold text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-brand-stone/60 tabular-nums">
+                    {activity.days.map((day) => {
+                      const isExpanded = expandedDate === day.date;
+                      return (
+                        <tr
+                          key={day.date}
+                          onClick={() => setExpandedDate(isExpanded ? null : day.date)}
+                          className={`cursor-pointer transition-colors ${
+                            isExpanded ? 'bg-brand-ivory/80' : 'hover:bg-brand-ivory/40'
+                          }`}
+                        >
+                          <td className="px-4 py-2.5 font-semibold text-brand-black whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1.5">
+                              {isExpanded ? (
+                                <ChevronDown className="h-3.5 w-3.5 text-brand-muted" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5 text-brand-muted" />
+                              )}
+                              {formatLocalDateShort(day.date, false)}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 text-right">{day.approaches || '-'}</td>
+                          <td className="px-3 py-2.5 text-right">{day.followups || '-'}</td>
+                          <td className="px-3 py-2.5 text-right">{day.responses || '-'}</td>
+                          <td className="px-3 py-2.5 text-right">{day.previews || '-'}</td>
+                          <td className="px-3 py-2.5 text-right">{day.proposals || '-'}</td>
+                          <td className="px-3 py-2.5 text-right font-medium text-[#1D6A40]">
+                            {day.sales || '-'}
+                          </td>
+                          <td className="px-3 py-2.5 text-right text-brand-muted">
+                            {day.closures || '-'}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-bold text-brand-black">
+                            {day.totalActions}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {expandedDate ? (() => {
+              const selectedDay = activity.days.find((d) => d.date === expandedDate);
+              if (!selectedDay) return null;
+              return (
+                <div className="border-t border-brand-stone bg-brand-ivory/50 px-4 py-3.5">
+                  <div className="flex items-center justify-between gap-2 pb-2">
+                    <span className="editorial-label text-[11px] text-brand-muted">
+                      Detalhe de {formatLocalDateShort(selectedDay.date, false)} (
+                      {selectedDay.items.length}{' '}
+                      {selectedDay.items.length === 1 ? 'ação' : 'ações'})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedDate(null)}
+                      className="text-[12px] font-medium text-brand-muted hover:text-brand-black cursor-pointer"
+                    >
+                      Fechar
+                    </button>
+                  </div>
+                  <ul className="divide-y divide-brand-stone/60">
+                    {selectedDay.items.map(({ event, contact }) => (
+                      <li
+                        key={event.id}
+                        className="flex flex-wrap items-center justify-between gap-2 py-2 text-[13px]"
+                      >
+                        <div className="min-w-0">
+                          {contact ? (
+                            <button
+                              type="button"
+                              onClick={(e) => openContact(contact.id, e.currentTarget)}
+                              className="font-semibold text-brand-black hover:underline cursor-pointer text-left"
+                            >
+                              {getContactDisplayName(contact)}
+                            </button>
+                          ) : (
+                            <span className="font-semibold text-brand-black">Contato</span>
+                          )}
+                          <span className="ml-2 text-brand-muted">
+                            {EVENT_LABELS[event.type] || event.summary}
+                          </span>
+                          {event.details ? (
+                            <span className="ml-2 text-[12px] text-brand-graphite">
+                              ({event.details})
+                            </span>
+                          ) : null}
+                        </div>
+                        <span className="text-[11px] tabular-nums text-brand-muted shrink-0">
+                          {new Intl.DateTimeFormat('pt-BR', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          }).format(new Date(event.occurredAt))}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })() : null}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

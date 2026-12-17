@@ -190,3 +190,126 @@ export function computeIndicators(
     directSalesWithoutApproachInPeriod,
   };
 }
+
+const TRACKED_ACTIVITY_TYPES = new Set([
+  EVENT_TYPES.FIRST_APPROACH,
+  EVENT_TYPES.ACTION_COMPLETED,
+  EVENT_TYPES.RESPONSE,
+  EVENT_TYPES.INTEREST,
+  EVENT_TYPES.PREVIEW_SENT,
+  EVENT_TYPES.PROPOSAL_SENT,
+  EVENT_TYPES.SALE,
+  EVENT_TYPES.CLOSED_LOST,
+  EVENT_TYPES.CLOSED_ENDED,
+]);
+
+function makeEmptyDayActivity(dateYmd) {
+  return {
+    date: dateYmd,
+    approaches: 0,
+    followups: 0,
+    responses: 0,
+    previews: 0,
+    proposals: 0,
+    sales: 0,
+    closures: 0,
+    totalActions: 0,
+    items: [],
+  };
+}
+
+/**
+ * Agrupa o volume operacional de atividades executadas dia a dia (abordagens, follow-ups concluídos,
+ * respostas, prévias, propostas, vendas e encerramentos) a partir dos eventos comprovados do CRM.
+ */
+export function computeDailyActivity(
+  contacts = [],
+  events = [],
+  {
+    periodKey = '30d',
+    customStart = '',
+    customEnd = '',
+    niche = '',
+    channel = '',
+    todayYmd = getLocalDateString(),
+  } = {}
+) {
+  const range = getDateRangeForPeriod(periodKey, customStart, customEnd, todayYmd);
+  const contactsMap = new Map(contacts.map((c) => [c.id, c]));
+
+  const totals = makeEmptyDayActivity('total');
+  const byDateMap = new Map();
+
+  for (const ev of events) {
+    if (!ev.dateProven || !ev.occurredAt) continue;
+    if (!TRACKED_ACTIVITY_TYPES.has(ev.type)) continue;
+
+    const localDate = getEventLocalDate(ev.occurredAt);
+    if (!localDate || !isDateInRange(localDate, range.start, range.end)) continue;
+
+    const contact = contactsMap.get(ev.contactId) || null;
+    if (niche) {
+      const contactNiche = (contact?.niche || '').trim() || 'Não informado';
+      if (contactNiche !== niche) continue;
+    }
+    if (channel) {
+      const contactChannel = (contact?.approachChannel || '').trim() || 'Não informado';
+      if (contactChannel !== channel) continue;
+    }
+
+    if (!byDateMap.has(localDate)) {
+      byDateMap.set(localDate, makeEmptyDayActivity(localDate));
+    }
+    const dayBucket = byDateMap.get(localDate);
+
+    const applyEvent = (bucket) => {
+      if (ev.type === EVENT_TYPES.FIRST_APPROACH) bucket.approaches += 1;
+      else if (ev.type === EVENT_TYPES.ACTION_COMPLETED) bucket.followups += 1;
+      else if (ev.type === EVENT_TYPES.RESPONSE || ev.type === EVENT_TYPES.INTEREST) {
+        bucket.responses += 1;
+      } else if (ev.type === EVENT_TYPES.PREVIEW_SENT) bucket.previews += 1;
+      else if (ev.type === EVENT_TYPES.PROPOSAL_SENT) bucket.proposals += 1;
+      else if (ev.type === EVENT_TYPES.SALE) bucket.sales += 1;
+      else if (ev.type === EVENT_TYPES.CLOSED_LOST || ev.type === EVENT_TYPES.CLOSED_ENDED) {
+        bucket.closures += 1;
+      }
+      bucket.totalActions += 1;
+    };
+
+    applyEvent(dayBucket);
+    applyEvent(totals);
+    dayBucket.items.push({ event: ev, contact });
+  }
+
+  const days = Array.from(byDateMap.values())
+    .map((day) => ({
+      ...day,
+      items: day.items.sort((a, b) =>
+        String(b.event.occurredAt || '').localeCompare(String(a.event.occurredAt || ''))
+      ),
+    }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const activeDays = days.length;
+  const avgActionsPerActiveDay = activeDays > 0 ? totals.totalActions / activeDays : 0;
+
+  return {
+    range,
+    totals,
+    days,
+    activeDays,
+    avgActionsPerActiveDay,
+  };
+}
+
+export function computeTodayActivitySummary(
+  contacts = [],
+  events = [],
+  todayYmd = getLocalDateString()
+) {
+  const result = computeDailyActivity(contacts, events, {
+    periodKey: 'today',
+    todayYmd,
+  });
+  return result.days[0] || makeEmptyDayActivity(todayYmd);
+}

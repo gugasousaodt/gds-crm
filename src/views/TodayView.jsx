@@ -9,10 +9,11 @@ import {
   Clock,
   Plus,
 } from 'lucide-react';
-import { WALLETS } from '../domain/constants.js';
+import { EVENT_LABELS, WALLETS } from '../domain/constants.js';
 import { getTodayQueues } from '../domain/contacts.js';
 import { describeDueDate, formatLocalDateLong, getLocalDateString } from '../domain/dates.js';
 import { getOverdueReceivablesSummary } from '../domain/finance.js';
+import { computeTodayActivitySummary } from '../domain/indicators.js';
 import { formatBRL, getContactDisplayName, getContactSecondaryName } from '../domain/formatters.js';
 import { useCrm } from '../context/CrmContext.jsx';
 import {
@@ -117,6 +118,7 @@ function QueueRow({
 export function TodayView() {
   const {
     contacts,
+    events,
     finance,
     selectedContactId,
     openContact,
@@ -126,6 +128,7 @@ export function TodayView() {
   } = useCrm();
 
   const [showUnplanned, setShowUnplanned] = useState(false);
+  const [showTodayDone, setShowTodayDone] = useState(false);
   const [completingContact, setCompletingContact] = useState(null);
   const [reschedulingContact, setReschedulingContact] = useState(null);
   const [closingContact, setClosingContact] = useState(null);
@@ -142,6 +145,11 @@ export function TodayView() {
   const overdueReceivables = useMemo(
     () => getOverdueReceivablesSummary(finance.receivables, finance.sales, todayYmd),
     [finance.receivables, finance.sales, todayYmd]
+  );
+
+  const todayActivity = useMemo(
+    () => computeTodayActivitySummary(contacts, events, todayYmd),
+    [contacts, events, todayYmd]
   );
 
   const isBrandNew = contacts.length === 0;
@@ -188,6 +196,98 @@ export function TodayView() {
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
+      ) : null}
+
+      {/* Faixa compacta: Realizado hoje */}
+      {!isBrandNew ? (
+        <section
+          aria-label="Realizado hoje"
+          className="rounded-[8px] border border-brand-stone bg-brand-white px-4 py-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[13px]">
+              <span className="editorial-label text-[11px] text-brand-muted">Realizado hoje</span>
+              <span className="tabular-nums text-brand-graphite">
+                Abordagens:{' '}
+                <strong className="font-semibold text-brand-black">
+                  {todayActivity.approaches}
+                </strong>
+              </span>
+              <span className="tabular-nums text-brand-graphite">
+                Follow-ups:{' '}
+                <strong className="font-semibold text-brand-black">
+                  {todayActivity.followups}
+                </strong>
+              </span>
+              <span className="tabular-nums text-brand-graphite">
+                Prévias/Propostas:{' '}
+                <strong className="font-semibold text-brand-black">
+                  {todayActivity.previews + todayActivity.proposals}
+                </strong>
+              </span>
+              <span className="tabular-nums text-brand-graphite">
+                Total:{' '}
+                <strong className="font-semibold text-brand-black">
+                  {todayActivity.totalActions}
+                </strong>
+              </span>
+            </div>
+
+            {todayActivity.totalActions > 0 ? (
+              <button
+                type="button"
+                onClick={() => setShowTodayDone((v) => !v)}
+                className="inline-flex items-center gap-1 text-[12px] font-semibold text-brand-accent hover:underline cursor-pointer"
+              >
+                <span>{showTodayDone ? 'Ocultar resumo' : 'Ver resumo'}</span>
+                {showTodayDone ? (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5" />
+                )}
+              </button>
+            ) : null}
+          </div>
+
+          {showTodayDone && todayActivity.items.length > 0 ? (
+            <ul className="mt-3 divide-y divide-brand-stone/60 border-t border-brand-stone pt-2">
+              {todayActivity.items.map(({ event, contact }) => (
+                <li
+                  key={event.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-[13px]"
+                >
+                  <div className="min-w-0">
+                    {contact ? (
+                      <button
+                        type="button"
+                        onClick={(e) => openContact(contact.id, e.currentTarget)}
+                        className="font-semibold text-brand-black hover:underline cursor-pointer text-left"
+                      >
+                        {getContactDisplayName(contact)}
+                      </button>
+                    ) : (
+                      <span className="font-semibold text-brand-black">Contato</span>
+                    )}
+                    <span className="ml-2 text-brand-muted">
+                      {EVENT_LABELS[event.type] || event.summary}
+                    </span>
+                    {event.details ? (
+                      <span className="ml-2 text-[12px] text-brand-graphite">
+                        ({event.details})
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className="text-[11px] tabular-nums text-brand-muted shrink-0">
+                    {new Intl.DateTimeFormat('pt-BR', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    }).format(new Date(event.occurredAt))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
       ) : null}
 
       {/* Instalação nova: base vazia */}

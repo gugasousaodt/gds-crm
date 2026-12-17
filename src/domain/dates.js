@@ -158,6 +158,9 @@ export function getEventLocalDate(isoString) {
 }
 
 export function getDateRangeForPeriod(periodKey, customStart = '', customEnd = '', todayYmd = getLocalDateString()) {
+  if (periodKey === 'today') {
+    return { start: todayYmd, end: todayYmd, label: 'Hoje' };
+  }
   if (periodKey === 'all') {
     return { start: null, end: null, label: 'Todo o período' };
   }
