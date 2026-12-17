@@ -220,9 +220,15 @@ export function TodayView() {
                 </strong>
               </span>
               <span className="tabular-nums text-brand-graphite">
-                Prévias/Propostas:{' '}
+                Prévias:{' '}
                 <strong className="font-semibold text-brand-black">
-                  {todayActivity.previews + todayActivity.proposals}
+                  {todayActivity.previews}
+                </strong>
+              </span>
+              <span className="tabular-nums text-brand-graphite">
+                Propostas:{' '}
+                <strong className="font-semibold text-brand-black">
+                  {todayActivity.proposals}
                 </strong>
               </span>
               <span className="tabular-nums text-brand-graphite">

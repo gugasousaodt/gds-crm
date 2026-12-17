@@ -433,15 +433,13 @@ export function IndicatorsView() {
         <div className="space-y-6">
           {/* Resumo operacional do período */}
           <section aria-label="Totais de atividade no período">
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
               {[
                 { label: 'Abordagens', value: activity.totals.approaches },
                 { label: 'Follow-ups', value: activity.totals.followups },
                 { label: 'Respostas', value: activity.totals.responses },
-                {
-                  label: 'Prévias / Propostas',
-                  value: activity.totals.previews + activity.totals.proposals,
-                },
+                { label: 'Prévias', value: activity.totals.previews },
+                { label: 'Propostas', value: activity.totals.proposals },
                 { label: 'Vendas', value: activity.totals.sales },
                 {
                   label: 'Média / dia ativo',
