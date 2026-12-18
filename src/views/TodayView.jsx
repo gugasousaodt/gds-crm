@@ -12,11 +12,18 @@ import {
 } from 'lucide-react';
 import { EVENT_LABELS, WALLETS } from '../domain/constants.js';
 import { getTodayQueues } from '../domain/contacts.js';
-import { describeDueDate, formatLocalDateLong, getLocalDateString } from '../domain/dates.js';
+import {
+  describeDueDate,
+  formatLocalDateLong,
+  getLocalDateString,
+  isValidLocalDate,
+} from '../domain/dates.js';
 import { getOverdueReceivablesSummary } from '../domain/finance.js';
 import {
+  computeApproachChallenge,
   computeApproachGoalProgress,
   computeTodayActivitySummary,
+  normalizeApproachGoalPlan,
 } from '../domain/indicators.js';
 import { formatBRL, getContactDisplayName, getContactSecondaryName } from '../domain/formatters.js';
 import { useCrm } from '../context/CrmContext.jsx';
@@ -139,6 +146,7 @@ export function TodayView() {
   const [goalModalOpen, setGoalModalOpen] = useState(false);
   const [dailyGoalDraft, setDailyGoalDraft] = useState('');
   const [weeklyGoalDraft, setWeeklyGoalDraft] = useState('');
+  const [startDateDraft, setStartDateDraft] = useState('');
   const [savingGoal, setSavingGoal] = useState(false);
   const [completingContact, setCompletingContact] = useState(null);
   const [reschedulingContact, setReschedulingContact] = useState(null);
@@ -166,18 +174,40 @@ export function TodayView() {
   const dailyApproachGoal = Number(preferences?.dailyApproachGoal) || 0;
   const weeklyApproachGoal = Number(preferences?.weeklyApproachGoal) || 0;
 
+  const approachPlan = useMemo(
+    () => normalizeApproachGoalPlan(preferences?.approachGoalPlan),
+    [preferences?.approachGoalPlan]
+  );
+
+  const challenge = useMemo(
+    () =>
+      computeApproachChallenge(contacts, events, approachPlan, {
+        todayYmd,
+        fallbackGoal: dailyApproachGoal > 0 ? dailyApproachGoal : 10,
+      }),
+    [contacts, events, approachPlan, todayYmd, dailyApproachGoal]
+  );
+
+  const effectiveDailyGoal = challenge.active ? challenge.todayGoal : dailyApproachGoal;
+
   const approachGoalProgress = useMemo(
     () =>
       computeApproachGoalProgress(contacts, events, {
-        dailyGoal: dailyApproachGoal,
+        dailyGoal: effectiveDailyGoal,
         weeklyGoal: weeklyApproachGoal,
         todayYmd,
       }),
-    [contacts, events, dailyApproachGoal, weeklyApproachGoal, todayYmd]
+    [contacts, events, effectiveDailyGoal, weeklyApproachGoal, todayYmd]
   );
 
   const handleOpenGoalModal = () => {
-    setDailyGoalDraft(dailyApproachGoal > 0 ? String(dailyApproachGoal) : '');
+    if (approachPlan) {
+      setDailyGoalDraft(String(approachPlan.baseGoal));
+      setStartDateDraft(approachPlan.startDate);
+    } else {
+      setDailyGoalDraft(dailyApproachGoal > 0 ? String(dailyApproachGoal) : '');
+      setStartDateDraft('');
+    }
     setWeeklyGoalDraft(weeklyApproachGoal > 0 ? String(weeklyApproachGoal) : '');
     setGoalModalOpen(true);
   };
@@ -186,12 +216,31 @@ export function TodayView() {
     e.preventDefault();
     setSavingGoal(true);
     try {
-      const nextDaily = Math.max(0, Math.round(Number(dailyGoalDraft) || 0));
       const nextWeekly = Math.max(0, Math.round(Number(weeklyGoalDraft) || 0));
-      await updatePreferences(
-        { dailyApproachGoal: nextDaily, weeklyApproachGoal: nextWeekly },
-        'Meta de abordagens atualizada.'
-      );
+      if (approachPlan) {
+        const parsedBase = Math.round(Number(dailyGoalDraft) || approachPlan.baseGoal);
+        const nextBase = Math.min(Math.max(1, parsedBase), approachPlan.maxGoal);
+        const nextStartDate = isValidLocalDate(startDateDraft)
+          ? startDateDraft
+          : approachPlan.startDate;
+        await updatePreferences(
+          {
+            approachGoalPlan: {
+              ...approachPlan,
+              baseGoal: nextBase,
+              startDate: nextStartDate,
+            },
+            weeklyApproachGoal: nextWeekly,
+          },
+          'Meta de abordagens atualizada.'
+        );
+      } else {
+        const nextDaily = Math.max(0, Math.round(Number(dailyGoalDraft) || 0));
+        await updatePreferences(
+          { dailyApproachGoal: nextDaily, weeklyApproachGoal: nextWeekly },
+          'Meta de abordagens atualizada.'
+        );
+      }
       setGoalModalOpen(false);
     } finally {
       setSavingGoal(false);
@@ -293,7 +342,7 @@ export function TodayView() {
                 className="inline-flex items-center gap-1 rounded-[5px] border border-brand-stone px-2 py-1 text-[12px] font-medium text-brand-graphite hover:bg-brand-ivory hover:text-brand-black cursor-pointer"
               >
                 <Target className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span>{dailyApproachGoal > 0 || weeklyApproachGoal > 0 ? 'Editar meta' : 'Definir meta'}</span>
+                <span>{effectiveDailyGoal > 0 || weeklyApproachGoal > 0 ? 'Editar meta' : 'Definir meta'}</span>
               </button>
 
               {todayActivity.totalActions > 0 ? (
@@ -707,12 +756,13 @@ export function TodayView() {
                 htmlFor="goal-daily-approaches"
                 className="block text-[12px] font-medium text-brand-graphite mb-1"
               >
-                Meta diária (abordagens)
+                {approachPlan ? 'Meta inicial do desafio' : 'Meta diária (abordagens)'}
               </label>
               <input
                 id="goal-daily-approaches"
                 type="number"
-                min="0"
+                min={approachPlan ? '1' : '0'}
+                max={approachPlan ? String(approachPlan.maxGoal) : undefined}
                 step="1"
                 value={dailyGoalDraft}
                 onChange={(e) => setDailyGoalDraft(e.target.value)}
@@ -739,9 +789,33 @@ export function TodayView() {
               />
             </div>
           </div>
-          <p className="text-[12px] text-brand-muted">
-            Deixe 0 ou vazio para ocultar a meta correspondente.
-          </p>
+          {approachPlan ? (
+            <div className="space-y-3">
+              <div>
+                <label
+                  htmlFor="goal-challenge-start-date"
+                  className="block text-[12px] font-medium text-brand-graphite mb-1"
+                >
+                  Início do desafio
+                </label>
+                <input
+                  id="goal-challenge-start-date"
+                  type="date"
+                  value={startDateDraft}
+                  onChange={(e) => setStartDateDraft(e.target.value)}
+                  className="h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] tabular-nums text-brand-black focus:border-brand-accent focus:outline-none"
+                />
+              </div>
+              <p className="text-[12px] text-brand-muted text-pretty">
+                Meta de hoje: {challenge.todayGoal}. Sobe {approachPlan.step} a cada{' '}
+                {approachPlan.roundDays} dias perfeitos, até {approachPlan.maxGoal}.
+              </p>
+            </div>
+          ) : (
+            <p className="text-[12px] text-brand-muted text-pretty">
+              Deixe 0 ou vazio para ocultar a meta correspondente.
+            </p>
+          )}
           <div className="flex justify-end gap-2 border-t border-brand-stone pt-3">
             <Button type="button" variant="secondary" onClick={() => setGoalModalOpen(false)}>
               Cancelar

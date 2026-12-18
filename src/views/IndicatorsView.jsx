@@ -1,10 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { EVENT_LABELS } from '../domain/constants.js';
-import { formatLocalDateShort } from '../domain/dates.js';
-import { computeDailyActivity, computeIndicators } from '../domain/indicators.js';
+import { formatLocalDateShort, getLocalDateString } from '../domain/dates.js';
+import {
+  computeApproachChallenge,
+  computeDailyActivity,
+  computeIndicators,
+  normalizeApproachGoalPlan,
+} from '../domain/indicators.js';
 import { formatBRL, formatPercent, getContactDisplayName } from '../domain/formatters.js';
 import { useCrm } from '../context/CrmContext.jsx';
+import { GoalHeatmap } from '../components/indicators/GoalHeatmap.jsx';
 
 const PERIOD_OPTIONS = [
   { key: 'today', label: 'Hoje' },
@@ -17,11 +23,36 @@ const PERIOD_OPTIONS = [
 ];
 
 export function IndicatorsView() {
-  const { contacts, events, preferences, filtersByView, updateViewFilter, openContact } = useCrm();
+  const {
+    contacts,
+    events,
+    preferences,
+    updatePreferences,
+    filtersByView,
+    updateViewFilter,
+    openContact,
+  } = useCrm();
   const filters = filtersByView.indicadores;
   const dailyApproachGoal = Number(preferences?.dailyApproachGoal) || 0;
+  const todayYmd = getLocalDateString();
+  const tableSectionRef = useRef(null);
   const [activeTab, setActiveTab] = useState('funil'); // 'funil' | 'atividade'
   const [expandedDate, setExpandedDate] = useState(null);
+
+  const approachPlan = useMemo(
+    () => normalizeApproachGoalPlan(preferences?.approachGoalPlan),
+    [preferences?.approachGoalPlan]
+  );
+
+  const challenge = useMemo(
+    () =>
+      computeApproachChallenge(contacts, events, approachPlan, {
+        todayYmd,
+        weeks: 53,
+        fallbackGoal: dailyApproachGoal > 0 ? dailyApproachGoal : 10,
+      }),
+    [contacts, events, approachPlan, todayYmd, dailyApproachGoal]
+  );
 
   const availableNiches = useMemo(() => {
     const set = new Set();
@@ -62,6 +93,53 @@ export function IndicatorsView() {
       }),
     [contacts, events, filters]
   );
+
+  const hasGoalConfigured = challenge.active || dailyApproachGoal > 0;
+  const getGoalForDate = (dateYmd) =>
+    challenge.active ? (challenge.goalByDate[dateYmd] ?? 0) : dailyApproachGoal;
+
+  const goalMetDaysCount = useMemo(
+    () =>
+      activity.days.filter((d) => {
+        const goal = challenge.active
+          ? (challenge.goalByDate[d.date] ?? 0)
+          : dailyApproachGoal;
+        return goal > 0 && d.approaches >= goal;
+      }).length,
+    [activity.days, challenge.active, challenge.goalByDate, dailyApproachGoal]
+  );
+
+  const handleStartChallenge = async () => {
+    await updatePreferences(
+      {
+        approachGoalPlan: {
+          startDate: todayYmd,
+          baseGoal: dailyApproachGoal > 0 ? dailyApproachGoal : 10,
+          step: 5,
+          maxGoal: 50,
+          demoteAfterFailures: 4,
+          roundDays: 7,
+        },
+      },
+      'Desafio de abordagens iniciado.'
+    );
+  };
+
+  const handleSelectHeatmapDate = (dateYmd) => {
+    const { start, end } = activity.range;
+    const outOfRange = (start && dateYmd < start) || (end && dateYmd > end);
+    if (outOfRange) {
+      updateViewFilter('indicadores', {
+        periodKey: 'custom',
+        customStart: dateYmd,
+        customEnd: dateYmd,
+      });
+    }
+    setExpandedDate(dateYmd);
+    window.setTimeout(() => {
+      tableSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  };
 
   const { totals, rates } = result;
   const rows = filters.groupBy === 'channel' ? result.byChannel : result.byNiche;
@@ -462,28 +540,31 @@ export function IndicatorsView() {
             </div>
           </section>
 
+          <GoalHeatmap
+            challenge={challenge}
+            onSelectDate={handleSelectHeatmapDate}
+            onStartChallenge={handleStartChallenge}
+          />
+
           {/* Tabela dia a dia */}
           <section
+            ref={tableSectionRef}
             aria-label="Atividade dia a dia"
             className="rounded-[8px] border border-brand-stone bg-brand-white overflow-hidden"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-stone px-4 py-3">
               <div>
-                <h2 className="font-heading text-[15px] font-bold text-brand-black">
+                <h2 className="font-heading text-[15px] font-bold text-brand-black text-balance">
                   Atividade dia a dia ({activity.activeDays}{' '}
                   {activity.activeDays === 1 ? 'dia ativo' : 'dias ativos'}
-                  {dailyApproachGoal > 0
-                    ? ` · meta batida em ${
-                        activity.days.filter((d) => d.approaches >= dailyApproachGoal).length
-                      } ${
-                        activity.days.filter((d) => d.approaches >= dailyApproachGoal).length === 1
-                          ? 'dia'
-                          : 'dias'
+                  {hasGoalConfigured
+                    ? ` · meta batida em ${goalMetDaysCount} ${
+                        goalMetDaysCount === 1 ? 'dia' : 'dias'
                       }`
                     : ''}
                   )
                 </h2>
-                <p className="text-[12px] text-brand-muted">
+                <p className="text-[12px] text-brand-muted text-pretty">
                   Clique em qualquer dia para ver os contatos e ações executadas naquela data.
                 </p>
               </div>
@@ -536,13 +617,16 @@ export function IndicatorsView() {
                           </td>
                           <td className="px-3 py-2.5 text-right">
                             {day.approaches > 0 ? (
-                              dailyApproachGoal > 0 && day.approaches >= dailyApproachGoal ? (
-                                <span className="inline-flex items-center rounded-[4px] border border-[#C5E3D1] bg-[#E8F4ED] px-1.5 py-0.5 font-semibold text-[#1D6A40]">
-                                  {day.approaches}
-                                </span>
-                              ) : (
-                                day.approaches
-                              )
+                              (() => {
+                                const dayGoal = getGoalForDate(day.date);
+                                return dayGoal > 0 && day.approaches >= dayGoal ? (
+                                  <span className="inline-flex items-center rounded-[4px] border border-[#C5E3D1] bg-[#E8F4ED] px-1.5 py-0.5 font-semibold text-[#1D6A40]">
+                                    {day.approaches}
+                                  </span>
+                                ) : (
+                                  day.approaches
+                                );
+                              })()
                             ) : (
                               '-'
                             )}

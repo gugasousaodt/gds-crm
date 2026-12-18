@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { EVENT_TYPES } from '../domain/constants.js';
 import {
+  computeApproachChallenge,
   computeApproachGoalProgress,
   computeDailyActivity,
   computeTodayActivitySummary,
   getWeekRangeMondayToSunday,
+  normalizeApproachGoalPlan,
 } from '../domain/indicators.js';
+import { addLocalDays, parseLocalDate } from '../domain/dates.js';
 
 describe('Atividade Diária Comercial', () => {
   const contacts = [
@@ -150,5 +153,209 @@ describe('Atividade Diária Comercial', () => {
     expect(progress.dailyMet).toBe(false);
     expect(progress.weekCount).toBe(3);
     expect(progress.weeklyRemaining).toBe(17);
+  });
+});
+
+describe('Desafio progressivo de abordagens', () => {
+  function buildDayEvents(dateCounts) {
+    const contacts = [];
+    const events = [];
+    let idx = 1;
+    for (const [ymd, count] of Object.entries(dateCounts)) {
+      for (let i = 0; i < count; i += 1) {
+        const contactId = `dc-${idx}`;
+        contacts.push({
+          id: contactId,
+          businessName: `Lead ${idx}`,
+          niche: i % 2 === 0 ? 'Psicologia' : 'Odontologia',
+          approachChannel: i % 2 === 0 ? 'WhatsApp' : 'Instagram',
+        });
+        events.push({
+          id: `de-${idx}`,
+          contactId,
+          type: EVENT_TYPES.FIRST_APPROACH,
+          occurredAt: `${ymd}T15:00:00.000Z`,
+          dateProven: true,
+          summary: 'Primeira abordagem',
+        });
+        idx += 1;
+      }
+    }
+    return { contacts, events };
+  }
+
+  function makeRangeCounts(startDate, counts) {
+    const map = {};
+    counts.forEach((c, offset) => {
+      map[addLocalDays(startDate, offset)] = c;
+    });
+    return map;
+  }
+
+  it('normaliza plano válido com defaults e rejeita inválido', () => {
+    expect(normalizeApproachGoalPlan(null)).toBeNull();
+    expect(normalizeApproachGoalPlan({})).toBeNull();
+    expect(normalizeApproachGoalPlan({ startDate: '2026-13-40' })).toBeNull();
+
+    expect(normalizeApproachGoalPlan({ startDate: '2026-12-01' })).toEqual({
+      startDate: '2026-12-01',
+      baseGoal: 10,
+      step: 5,
+      maxGoal: 50,
+      demoteAfterFailures: 4,
+      roundDays: 7,
+    });
+
+    expect(
+      normalizeApproachGoalPlan({ startDate: '2026-12-01', baseGoal: 80, maxGoal: 50 })
+    ).toMatchObject({ baseGoal: 50, maxGoal: 50 });
+  });
+
+  it('sobe a meta para 15 após 7 dias perfeitos de 10', () => {
+    const startDate = '2026-12-10';
+    const todayYmd = '2026-12-17'; // dia 8
+    const { contacts, events } = buildDayEvents(
+      makeRangeCounts(startDate, [10, 10, 10, 10, 10, 10, 10])
+    );
+
+    const res = computeApproachChallenge(contacts, events, { startDate }, { todayYmd });
+    expect(res.active).toBe(true);
+    expect(res.todayGoal).toBe(15);
+    expect(res.currentStreak).toBe(7);
+    expect(res.bestStreak).toBe(7);
+    expect(res.rounds[0].outcome).toBe('up');
+    expect(res.currentRound.index).toBe(2);
+    expect(res.currentRound.dayInRound).toBe(1);
+  });
+
+  it('repete a mesma meta quando há 1 falha na rodada', () => {
+    const startDate = '2026-12-10';
+    const todayYmd = '2026-12-17'; // dia 8
+    const { contacts, events } = buildDayEvents(
+      makeRangeCounts(startDate, [10, 10, 9, 10, 10, 10, 10])
+    );
+
+    const res = computeApproachChallenge(contacts, events, { startDate }, { todayYmd });
+    expect(res.todayGoal).toBe(10);
+    expect(res.rounds[0].outcome).toBe('repeat');
+    expect(res.currentStreak).toBe(4);
+    expect(res.bestStreak).toBe(4);
+
+    const breakDay = res.weeks
+      .flatMap((w) => w.days)
+      .find((d) => d.date === addLocalDays(startDate, 2));
+    expect(breakDay.status).toBe('missed');
+    expect(breakDay.streakBreak).toBe(true);
+  });
+
+  it('reduz a meta após 4 falhas na rodada seguinte a uma promoção', () => {
+    const startDate = '2026-12-03';
+    const todayYmd = '2026-12-17'; // dia 15 (início da rodada 3)
+    const { contacts, events } = buildDayEvents(
+      makeRangeCounts(startDate, [
+        10, 10, 10, 10, 10, 10, 10, // rodada 1 perfeita -> sobe para 15
+        5, 5, 5, 5, 15, 15, 15, // rodada 2 com 4 falhas -> volta para 10
+      ])
+    );
+
+    const res = computeApproachChallenge(contacts, events, { startDate }, { todayYmd });
+    expect(res.rounds[0].outcome).toBe('up');
+    expect(res.rounds[1].goal).toBe(15);
+    expect(res.rounds[1].failedDays).toBe(4);
+    expect(res.rounds[1].outcome).toBe('down');
+    expect(res.todayGoal).toBe(10);
+  });
+
+  it('mantém o piso de 10 mesmo com 5 falhas', () => {
+    const startDate = '2026-12-10';
+    const todayYmd = '2026-12-17';
+    const { contacts, events } = buildDayEvents(
+      makeRangeCounts(startDate, [0, 2, 3, 4, 5, 10, 10])
+    );
+
+    const res = computeApproachChallenge(contacts, events, { startDate }, { todayYmd });
+    expect(res.rounds[0].failedDays).toBe(5);
+    expect(res.rounds[0].outcome).toBe('down');
+    expect(res.todayGoal).toBe(10);
+  });
+
+  it('respeita o teto de 50 mesmo após rodadas perfeitas', () => {
+    const startDate = '2026-12-03';
+    const todayYmd = '2026-12-17';
+    const { contacts, events } = buildDayEvents(
+      makeRangeCounts(startDate, [
+        45, 45, 45, 45, 45, 45, 45, // sobe para 50
+        50, 50, 50, 50, 50, 50, 50, // permanece em 50
+      ])
+    );
+
+    const res = computeApproachChallenge(
+      contacts,
+      events,
+      { startDate, baseGoal: 45 },
+      { todayYmd }
+    );
+    expect(res.rounds[0].outcome).toBe('up');
+    expect(res.rounds[1].goal).toBe(50);
+    expect(res.rounds[1].outcome).toBe('up');
+    expect(res.todayGoal).toBe(50);
+    expect(res.nextGoalIfPerfect).toBe(50);
+  });
+
+  it('trata hoje pendente sem quebrar a sequência nem avaliar rodada em curso', () => {
+    const startDate = '2026-12-14';
+    const todayYmd = '2026-12-17'; // dia 4 da rodada 1
+    const { contacts, events } = buildDayEvents(
+      makeRangeCounts(startDate, [10, 10, 10, 3])
+    );
+
+    const res = computeApproachChallenge(contacts, events, { startDate }, { todayYmd });
+    expect(res.currentStreak).toBe(3);
+    expect(res.bestStreak).toBe(3);
+    expect(res.todayCount).toBe(3);
+    expect(res.todayRemaining).toBe(7);
+    expect(res.todayMet).toBe(false);
+    expect(res.currentRound.outcome).toBeUndefined();
+    expect(res.rounds[0].outcome).toBe('in-progress');
+    expect(res.rounds[0].failedDays).toBe(0);
+    expect(res.rounds[0].metDays).toBe(3);
+
+    const todayCell = res.weeks.flatMap((w) => w.days).find((d) => d.date === todayYmd);
+    expect(todayCell.status).toBe('today-pending');
+  });
+
+  it('marca dias anteriores ao startDate como before-start e fora da sequência', () => {
+    const startDate = '2026-12-15';
+    const todayYmd = '2026-12-17';
+    const { contacts, events } = buildDayEvents({
+      '2026-12-13': 12,
+      '2026-12-14': 12,
+      '2026-12-15': 10,
+      '2026-12-16': 10,
+      '2026-12-17': 10,
+    });
+
+    const res = computeApproachChallenge(contacts, events, { startDate }, { todayYmd });
+    expect(res.currentStreak).toBe(3);
+    expect(res.bestStreak).toBe(3);
+
+    const dayBefore = res.weeks.flatMap((w) => w.days).find((d) => d.date === '2026-12-14');
+    expect(dayBefore.status).toBe('before-start');
+    expect(dayBefore.goal).toBeNull();
+    expect(dayBefore.count).toBe(12);
+  });
+
+  it('gera grade com 20 semanas de 7 dias começando na segunda e terminando na semana de hoje', () => {
+    const todayYmd = '2026-12-18';
+    const res = computeApproachChallenge([], [], null, { todayYmd });
+
+    expect(res.active).toBe(false);
+    expect(res.weeks).toHaveLength(20);
+    expect(res.weeks.every((w) => w.days.length === 7)).toBe(true);
+    expect(parseLocalDate(res.weeks[0].days[0].date).getDay()).toBe(1); // segunda-feira
+    const lastWeekDates = res.weeks[res.weeks.length - 1].days.map((d) => d.date);
+    expect(lastWeekDates).toContain(todayYmd);
+    const futureDay = res.weeks[res.weeks.length - 1].days.find((d) => d.date > todayYmd);
+    expect(futureDay.status).toBe('future');
   });
 });

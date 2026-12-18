@@ -1,9 +1,11 @@
 import { EVENT_TYPES } from './constants.js';
 import {
   addLocalDays,
+  diffLocalDays,
   getDateRangeForPeriod,
   getEventLocalDate,
   getLocalDateString,
+  isValidLocalDate,
   parseLocalDate,
 } from './dates.js';
 
@@ -398,5 +400,311 @@ export function computeApproachGoalProgress(
     weeklyMet: cleanWeeklyGoal > 0 && weekCount >= cleanWeeklyGoal,
     weeklyPct: cleanWeeklyGoal > 0 ? Math.min(1, weekCount / cleanWeeklyGoal) : 0,
     weekRange,
+  };
+}
+
+const DEFAULT_CHALLENGE_PLAN = {
+  baseGoal: 10,
+  step: 5,
+  maxGoal: 50,
+  demoteAfterFailures: 4,
+  roundDays: 7,
+};
+
+function toPositiveInt(value, fallback) {
+  const num = Math.round(Number(value));
+  return Number.isFinite(num) && num >= 1 ? num : fallback;
+}
+
+function computeHeatLevel(count, ratio) {
+  if (!count || count <= 0) return 0;
+  if (ratio < 0.5) return 1;
+  if (ratio < 1) return 2;
+  if (ratio < 1.5) return 3;
+  return 4;
+}
+
+/**
+ * Normaliza a configuração do desafio progressivo de abordagens.
+ * Retorna null se não houver plano válido com startDate.
+ */
+export function normalizeApproachGoalPlan(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const startDate = typeof raw.startDate === 'string' ? raw.startDate.trim() : '';
+  if (!isValidLocalDate(startDate)) return null;
+
+  const maxGoal = toPositiveInt(raw.maxGoal, DEFAULT_CHALLENGE_PLAN.maxGoal);
+  const rawBaseGoal = toPositiveInt(raw.baseGoal, DEFAULT_CHALLENGE_PLAN.baseGoal);
+  const baseGoal = Math.min(rawBaseGoal, maxGoal);
+  const step = toPositiveInt(raw.step, DEFAULT_CHALLENGE_PLAN.step);
+  const demoteAfterFailures = toPositiveInt(
+    raw.demoteAfterFailures,
+    DEFAULT_CHALLENGE_PLAN.demoteAfterFailures
+  );
+  const roundDays = toPositiveInt(raw.roundDays, DEFAULT_CHALLENGE_PLAN.roundDays);
+
+  return {
+    startDate,
+    baseGoal,
+    step,
+    maxGoal,
+    demoteAfterFailures,
+    roundDays,
+  };
+}
+
+/**
+ * Calcula o desafio progressivo de abordagens e a grade de calor (heatmap) de segunda a domingo.
+ * Ignora filtros de período, nicho e canal: considera sempre todas as abordagens comprovadas.
+ */
+export function computeApproachChallenge(
+  contacts = [],
+  events = [],
+  rawPlan = null,
+  { todayYmd = getLocalDateString(), weeks = 20, fallbackGoal = 10 } = {}
+) {
+  const plan = normalizeApproachGoalPlan(rawPlan);
+  const safeWeeks = Math.max(1, Math.round(Number(weeks) || 20));
+  const safeFallbackGoal = Math.max(1, Math.round(Number(fallbackGoal) || 10));
+
+  const currentWeek = getWeekRangeMondayToSunday(todayYmd);
+  const gridStart = addLocalDays(currentWeek.start, -(safeWeeks - 1) * 7);
+
+  const queryStart =
+    plan && plan.startDate < gridStart ? plan.startDate : gridStart;
+  const queryEnd = todayYmd;
+
+  const activity = computeDailyActivity(contacts, events, {
+    periodKey: 'custom',
+    customStart: queryStart,
+    customEnd: queryEnd,
+    todayYmd,
+  });
+
+  const countMap = new Map();
+  for (const day of activity.days) {
+    countMap.set(day.date, day.approaches);
+  }
+
+  const goalByDate = {};
+  const rounds = [];
+  let currentRound = null;
+  let todayGoal = 0;
+  let currentStreak = 0;
+  let bestStreak = 0;
+
+  if (plan) {
+    if (plan.startDate > todayYmd) {
+      todayGoal = plan.baseGoal;
+    } else {
+      let roundIndex = 1;
+      let roundStart = plan.startDate;
+      let currentGoal = plan.baseGoal;
+
+      while (roundStart <= todayYmd) {
+        const roundEnd = addLocalDays(roundStart, plan.roundDays - 1);
+        let metDays = 0;
+        let failedDays = 0;
+
+        for (let offset = 0; offset < plan.roundDays; offset += 1) {
+          const d = addLocalDays(roundStart, offset);
+          if (d > todayYmd) break;
+          goalByDate[d] = currentGoal;
+          const count = countMap.get(d) || 0;
+          if (d < todayYmd) {
+            if (count >= currentGoal) metDays += 1;
+            else failedDays += 1;
+          } else if (count >= currentGoal) {
+            metDays += 1;
+          }
+        }
+
+        const isCompleted = roundEnd < todayYmd;
+        let outcome = 'in-progress';
+        let nextGoal = currentGoal;
+
+        if (isCompleted) {
+          if (metDays === plan.roundDays) {
+            outcome = 'up';
+            nextGoal = Math.min(currentGoal + plan.step, plan.maxGoal);
+          } else if (failedDays >= plan.demoteAfterFailures) {
+            outcome = 'down';
+            nextGoal = Math.max(currentGoal - plan.step, plan.baseGoal);
+          } else {
+            outcome = 'repeat';
+            nextGoal = currentGoal;
+          }
+        }
+
+        const roundEntry = {
+          index: roundIndex,
+          start: roundStart,
+          end: roundEnd,
+          goal: currentGoal,
+          metDays,
+          failedDays,
+          outcome,
+        };
+        rounds.push(roundEntry);
+
+        if (!isCompleted) {
+          currentRound = {
+            index: roundIndex,
+            start: roundStart,
+            end: roundEnd,
+            dayInRound: (diffLocalDays(roundStart, todayYmd) ?? 0) + 1,
+            goal: currentGoal,
+            metDays,
+            failedDays,
+          };
+          todayGoal = currentGoal;
+          break;
+        }
+
+        roundStart = addLocalDays(roundEnd, 1);
+        roundIndex += 1;
+        currentGoal = nextGoal;
+      }
+
+      if (!currentRound) {
+        todayGoal = currentGoal;
+      }
+
+      // Melhor sequência desde startDate
+      let run = 0;
+      const totalDays = (diffLocalDays(plan.startDate, todayYmd) ?? -1) + 1;
+      for (let i = 0; i < totalDays; i += 1) {
+        const d = addLocalDays(plan.startDate, i);
+        const goal = goalByDate[d] ?? plan.baseGoal;
+        const count = countMap.get(d) || 0;
+        if (count >= goal) {
+          run += 1;
+          if (run > bestStreak) bestStreak = run;
+        } else if (d < todayYmd) {
+          run = 0;
+        }
+      }
+
+      // Sequência atual terminando hoje (se batido) ou ontem
+      const todayCountCheck = countMap.get(todayYmd) || 0;
+      let cursor =
+        todayCountCheck >= (goalByDate[todayYmd] ?? todayGoal)
+          ? todayYmd
+          : addLocalDays(todayYmd, -1);
+
+      while (cursor >= plan.startDate) {
+        const goal = goalByDate[cursor] ?? plan.baseGoal;
+        const count = countMap.get(cursor) || 0;
+        if (count >= goal) {
+          currentStreak += 1;
+          cursor = addLocalDays(cursor, -1);
+        } else {
+          break;
+        }
+      }
+    }
+  }
+
+  const todayCount = countMap.get(todayYmd) || 0;
+  const todayRemaining = plan ? Math.max(todayGoal - todayCount, 0) : 0;
+  const todayMet = plan ? todayCount >= todayGoal : false;
+  const activeGoalForNext = currentRound ? currentRound.goal : todayGoal;
+  const nextGoalIfPerfect = plan
+    ? Math.min(activeGoalForNext + plan.step, plan.maxGoal)
+    : 0;
+  const demoteGoal = plan
+    ? Math.max(activeGoalForNext - plan.step, plan.baseGoal)
+    : 0;
+
+  const gridWeeks = [];
+  for (let w = 0; w < safeWeeks; w += 1) {
+    const weekStart = addLocalDays(gridStart, w * 7);
+    const days = [];
+    for (let dIdx = 0; dIdx < 7; dIdx += 1) {
+      const date = addLocalDays(weekStart, dIdx);
+      if (date > todayYmd) {
+        days.push({
+          date,
+          count: 0,
+          goal: null,
+          ratio: 0,
+          level: 0,
+          status: 'future',
+          streakBreak: false,
+          roundStart: false,
+        });
+        continue;
+      }
+
+      const count = countMap.get(date) || 0;
+
+      if (!plan || date < plan.startDate) {
+        const refGoal = plan ? plan.baseGoal : safeFallbackGoal;
+        const ratio = refGoal > 0 ? count / refGoal : 0;
+        days.push({
+          date,
+          count,
+          goal: null,
+          ratio,
+          level: computeHeatLevel(count, ratio),
+          status: 'before-start',
+          streakBreak: false,
+          roundStart: false,
+        });
+        continue;
+      }
+
+      const goal = goalByDate[date] ?? plan.baseGoal;
+      const ratio = goal > 0 ? count / goal : 0;
+      const met = count >= goal;
+      const isToday = date === todayYmd;
+      const status = isToday
+        ? met
+          ? 'today-met'
+          : 'today-pending'
+        : met
+          ? 'met'
+          : 'missed';
+
+      const prevDate = addLocalDays(date, -1);
+      const prevGoal = goalByDate[prevDate];
+      const prevMet =
+        prevDate >= plan.startDate &&
+        prevGoal !== undefined &&
+        (countMap.get(prevDate) || 0) >= prevGoal;
+      const streakBreak = status === 'missed' && prevMet;
+      const offsetFromStart = diffLocalDays(plan.startDate, date) ?? 0;
+      const roundStart = offsetFromStart >= 0 && offsetFromStart % plan.roundDays === 0;
+
+      days.push({
+        date,
+        count,
+        goal,
+        ratio,
+        level: computeHeatLevel(count, ratio),
+        status,
+        streakBreak,
+        roundStart,
+      });
+    }
+    gridWeeks.push({ weekStart, days });
+  }
+
+  return {
+    active: Boolean(plan),
+    plan,
+    todayYmd,
+    todayGoal,
+    todayCount,
+    todayRemaining,
+    todayMet,
+    currentStreak,
+    bestStreak,
+    currentRound,
+    nextGoalIfPerfect,
+    demoteGoal,
+    goalByDate,
+    rounds,
+    weeks: gridWeeks,
   };
 }
