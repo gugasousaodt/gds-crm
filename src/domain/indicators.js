@@ -249,13 +249,30 @@ function makeEmptyDayActivity(dateYmd) {
     sales: 0,
     closures: 0,
     totalActions: 0,
+    rawEventsCount: 0,
     items: [],
+  };
+}
+
+function makeDayActivitySets() {
+  return {
+    approachContacts: new Set(),
+    followupContacts: new Set(),
+    responseContacts: new Set(),
+    previewContacts: new Set(),
+    proposalContacts: new Set(),
+    saleContacts: new Set(),
+    closureContacts: new Set(),
+    activeContacts: new Set(),
   };
 }
 
 /**
  * Agrupa o volume operacional de atividades executadas dia a dia (abordagens, follow-ups concluídos,
  * respostas, prévias, propostas, vendas e encerramentos) a partir dos eventos comprovados do CRM.
+ * Cada categoria e o total diário são deduplicados por contato na mesma data:
+ * múltiplos eventos no mesmo lead (ex.: follow-up + mudança de etapa + prévia) contam no máximo
+ * 1 por categoria e 1 interação no total do dia, preservando todos os registros em `items`.
  */
 export function computeDailyActivity(
   contacts = [],
@@ -272,7 +289,6 @@ export function computeDailyActivity(
   const range = getDateRangeForPeriod(periodKey, customStart, customEnd, todayYmd);
   const contactsMap = new Map(contacts.map((c) => [c.id, c]));
 
-  const totals = makeEmptyDayActivity('total');
   const byDateMap = new Map();
 
   for (const ev of events) {
@@ -293,40 +309,67 @@ export function computeDailyActivity(
     }
 
     if (!byDateMap.has(localDate)) {
-      byDateMap.set(localDate, makeEmptyDayActivity(localDate));
+      byDateMap.set(localDate, {
+        date: localDate,
+        sets: makeDayActivitySets(),
+        items: [],
+      });
     }
-    const dayBucket = byDateMap.get(localDate);
+    const dayEntry = byDateMap.get(localDate);
+    const { sets } = dayEntry;
+    const contactKey = ev.contactId || ev.id;
 
-    const applyEvent = (bucket) => {
-      if (ev.type === EVENT_TYPES.FIRST_APPROACH) bucket.approaches += 1;
-      else if (ev.type === EVENT_TYPES.ACTION_COMPLETED) bucket.followups += 1;
-      else if (ev.type === EVENT_TYPES.STAGE_CHANGE) {
-        const kind = classifyStageChangeEvent(ev);
-        if (kind === 'followup') bucket.followups += 1;
-        else if (kind === 'response') bucket.responses += 1;
-      } else if (ev.type === EVENT_TYPES.RESPONSE || ev.type === EVENT_TYPES.INTEREST) {
-        bucket.responses += 1;
-      } else if (ev.type === EVENT_TYPES.PREVIEW_SENT) bucket.previews += 1;
-      else if (ev.type === EVENT_TYPES.PROPOSAL_SENT) bucket.proposals += 1;
-      else if (ev.type === EVENT_TYPES.SALE) bucket.sales += 1;
-      else if (ev.type === EVENT_TYPES.CLOSED_LOST || ev.type === EVENT_TYPES.CLOSED_ENDED) {
-        bucket.closures += 1;
-      }
-      bucket.totalActions += 1;
-    };
+    if (ev.type === EVENT_TYPES.FIRST_APPROACH) sets.approachContacts.add(contactKey);
+    else if (ev.type === EVENT_TYPES.ACTION_COMPLETED) sets.followupContacts.add(contactKey);
+    else if (ev.type === EVENT_TYPES.STAGE_CHANGE) {
+      const kind = classifyStageChangeEvent(ev);
+      if (kind === 'followup') sets.followupContacts.add(contactKey);
+      else if (kind === 'response') sets.responseContacts.add(contactKey);
+    } else if (ev.type === EVENT_TYPES.RESPONSE || ev.type === EVENT_TYPES.INTEREST) {
+      sets.responseContacts.add(contactKey);
+    } else if (ev.type === EVENT_TYPES.PREVIEW_SENT) sets.previewContacts.add(contactKey);
+    else if (ev.type === EVENT_TYPES.PROPOSAL_SENT) sets.proposalContacts.add(contactKey);
+    else if (ev.type === EVENT_TYPES.SALE) sets.saleContacts.add(contactKey);
+    else if (ev.type === EVENT_TYPES.CLOSED_LOST || ev.type === EVENT_TYPES.CLOSED_ENDED) {
+      sets.closureContacts.add(contactKey);
+    }
 
-    applyEvent(dayBucket);
-    applyEvent(totals);
-    dayBucket.items.push({ event: ev, contact });
+    sets.activeContacts.add(contactKey);
+    dayEntry.items.push({ event: ev, contact });
   }
 
+  const totals = makeEmptyDayActivity('total');
+
   const days = Array.from(byDateMap.values())
-    .map((day) => ({
-      ...day,
-      items: day.items.sort((a, b) =>
-        String(b.event.occurredAt || '').localeCompare(String(a.event.occurredAt || ''))
-      ),
-    }))
+    .map(({ date, sets, items }) => {
+      const day = {
+        date,
+        approaches: sets.approachContacts.size,
+        followups: sets.followupContacts.size,
+        responses: sets.responseContacts.size,
+        previews: sets.previewContacts.size,
+        proposals: sets.proposalContacts.size,
+        sales: sets.saleContacts.size,
+        closures: sets.closureContacts.size,
+        totalActions: sets.activeContacts.size,
+        rawEventsCount: items.length,
+        items: items.sort((a, b) =>
+          String(b.event.occurredAt || '').localeCompare(String(a.event.occurredAt || ''))
+        ),
+      };
+
+      totals.approaches += day.approaches;
+      totals.followups += day.followups;
+      totals.responses += day.responses;
+      totals.previews += day.previews;
+      totals.proposals += day.proposals;
+      totals.sales += day.sales;
+      totals.closures += day.closures;
+      totals.totalActions += day.totalActions;
+      totals.rawEventsCount += day.rawEventsCount;
+
+      return day;
+    })
     .sort((a, b) => b.date.localeCompare(a.date));
 
   const activeDays = days.length;

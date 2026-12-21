@@ -157,7 +157,12 @@ export function createEventRecord({
 /**
  * Monta mudança de etapa; quando a etapa representa marco comercial, gera um único registro que alimenta histórico e indicadores.
  */
-export function buildStageTransition(contact, newStage, nowIso = new Date().toISOString()) {
+export function buildStageTransition(
+  contact,
+  newStage,
+  nowIso = new Date().toISOString(),
+  existingEvents = []
+) {
   const targetStage = (newStage || '').trim();
   if (!targetStage || targetStage === contact.stage) {
     return null;
@@ -165,17 +170,30 @@ export function buildStageTransition(contact, newStage, nowIso = new Date().toIS
 
   const milestoneType =
     contact.group === WALLETS.PROSPECTION ? STAGE_TO_MILESTONE_EVENT[targetStage] : null;
-  const eventType = milestoneType || EVENT_TYPES.STAGE_CHANGE;
-
-  const summary = milestoneType
-    ? `${EVENT_LABELS[milestoneType]} (etapa alterada para ${targetStage})`
-    : `Etapa alterada de ${contact.stage} para ${targetStage}`;
+  const hasMilestoneAlready = Boolean(
+    milestoneType &&
+      Array.isArray(existingEvents) &&
+      existingEvents.some(
+        (ev) => ev && ev.type === milestoneType && (!ev.contactId || ev.contactId === contact.id)
+      )
+  );
 
   const updatedContact = {
     ...contact,
     stage: targetStage,
     updatedAt: nowIso,
   };
+
+  // Se o contato já possui esse marco registrado, trata a troca de etapa como ajuste sem duplicar evento
+  if (hasMilestoneAlready) {
+    return { updatedContact, event: null };
+  }
+
+  const eventType = milestoneType || EVENT_TYPES.STAGE_CHANGE;
+
+  const summary = milestoneType
+    ? `${EVENT_LABELS[milestoneType]} (etapa alterada para ${targetStage})`
+    : `Etapa alterada de ${contact.stage} para ${targetStage}`;
 
   const event = createEventRecord({
     contactId: contact.id,

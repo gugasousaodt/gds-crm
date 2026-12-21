@@ -327,7 +327,10 @@ export function TodayView() {
                   {todayActivity.proposals}
                 </strong>
               </span>
-              <span className="tabular-nums text-brand-graphite">
+              <span
+                className="tabular-nums text-brand-graphite"
+                title="Contatos com interação hoje (sem somar dobrado quando o mesmo lead tem follow-up e prévia ou ajuste de etapa no mesmo dia)."
+              >
                 Total:{' '}
                 <strong className="font-semibold text-brand-black">
                   {todayActivity.totalActions}
@@ -435,42 +438,53 @@ export function TodayView() {
           ) : null}
 
           {showTodayDone && todayActivity.items.length > 0 ? (
-            <ul className="mt-3 divide-y divide-brand-stone/60 border-t border-brand-stone pt-2">
-              {todayActivity.items.map(({ event, contact }) => (
-                <li
-                  key={event.id}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-[13px]"
-                >
-                  <div className="min-w-0">
-                    {contact ? (
-                      <button
-                        type="button"
-                        onClick={(e) => openContact(contact.id, e.currentTarget)}
-                        className="font-semibold text-brand-black hover:underline cursor-pointer text-left"
-                      >
-                        {getContactDisplayName(contact)}
-                      </button>
-                    ) : (
-                      <span className="font-semibold text-brand-black">Contato</span>
-                    )}
-                    <span className="ml-2 text-brand-muted">
-                      {EVENT_LABELS[event.type] || event.summary}
-                    </span>
-                    {event.details ? (
-                      <span className="ml-2 text-[12px] text-brand-graphite">
-                        ({event.details})
+            <div className="mt-3 border-t border-brand-stone pt-2">
+              {todayActivity.items.length > todayActivity.totalActions ? (
+                <p className="pb-2 text-[12px] text-brand-muted text-pretty">
+                  {todayActivity.totalActions}{' '}
+                  {todayActivity.totalActions === 1
+                    ? 'contato movimentado'
+                    : 'contatos movimentados'}{' '}
+                  hoje ({todayActivity.items.length} registros no histórico).
+                </p>
+              ) : null}
+              <ul className="divide-y divide-brand-stone/60">
+                {todayActivity.items.map(({ event, contact }) => (
+                  <li
+                    key={event.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2 text-[13px]"
+                  >
+                    <div className="min-w-0">
+                      {contact ? (
+                        <button
+                          type="button"
+                          onClick={(e) => openContact(contact.id, e.currentTarget)}
+                          className="font-semibold text-brand-black hover:underline cursor-pointer text-left"
+                        >
+                          {getContactDisplayName(contact)}
+                        </button>
+                      ) : (
+                        <span className="font-semibold text-brand-black">Contato</span>
+                      )}
+                      <span className="ml-2 text-brand-muted">
+                        {EVENT_LABELS[event.type] || event.summary}
                       </span>
-                    ) : null}
-                  </div>
-                  <span className="text-[11px] tabular-nums text-brand-muted shrink-0">
-                    {new Intl.DateTimeFormat('pt-BR', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    }).format(new Date(event.occurredAt))}
-                  </span>
-                </li>
-              ))}
-            </ul>
+                      {event.details ? (
+                        <span className="ml-2 text-[12px] text-brand-graphite">
+                          ({event.details})
+                        </span>
+                      ) : null}
+                    </div>
+                    <span className="text-[11px] tabular-nums text-brand-muted shrink-0">
+                      {new Intl.DateTimeFormat('pt-BR', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      }).format(new Date(event.occurredAt))}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : null}
         </section>
       ) : null}

@@ -680,4 +680,56 @@ describe('GDS CRM: Domínio, Persistência IndexedDB, Indicadores e Backup', () 
     expect(getInstagramUrl('https://instagram.com/gdsdigital/')).toBe('https://instagram.com/gdsdigital');
     expect(getInstagramUrl('perfil invalido com espacos')).toBeNull();
   });
+
+  it('Nao duplica marco comercial ao voltar para etapa ja registrada anteriormente', async () => {
+    const db = freshDbName('stage_dedup');
+    const created = await crmRepository.createLead(
+      {
+        businessName: 'Clinica Teste Dedup',
+        group: WALLETS.PROSPECTION,
+        stage: 'A abordar',
+      },
+      db
+    );
+
+    let current = (
+      await crmRepository.changeStage(created.contact.id, 'Abordado', created.contact.version, db)
+    ).contact;
+    const previewFirst = await crmRepository.changeStage(
+      current.id,
+      'Prévia enviada',
+      current.version,
+      db
+    );
+    expect(previewFirst.events).toHaveLength(1);
+    expect(previewFirst.events[0].type).toBe(EVENT_TYPES.PREVIEW_SENT);
+    current = previewFirst.contact;
+
+    // Move para Follow Up 1 e depois volta para Prévia enviada (ajuste de etapa)
+    current = (await crmRepository.changeStage(current.id, 'Follow Up 1', current.version, db))
+      .contact;
+    const previewAgain = await crmRepository.changeStage(
+      current.id,
+      'Prévia enviada',
+      current.version,
+      db
+    );
+    expect(previewAgain.contact.stage).toBe('Prévia enviada');
+    expect(previewAgain.events).toHaveLength(0);
+
+    // Tambem nao duplica via updateContact ao alterar stage para marco ja registrado (Abordado)
+    const approachedAgain = await crmRepository.updateContact(
+      previewAgain.contact.id,
+      { stage: 'Abordado' },
+      previewAgain.contact.version,
+      db
+    );
+    expect(approachedAgain.contact.stage).toBe('Abordado');
+    expect(approachedAgain.events).toHaveLength(0);
+
+    const state = await crmRepository.loadAll(db);
+    const contactEvents = state.events.filter((e) => e.contactId === created.contact.id);
+    expect(contactEvents.filter((e) => e.type === EVENT_TYPES.PREVIEW_SENT)).toHaveLength(1);
+    expect(contactEvents.filter((e) => e.type === EVENT_TYPES.FIRST_APPROACH)).toHaveLength(1);
+  });
 });

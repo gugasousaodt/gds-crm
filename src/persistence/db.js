@@ -292,56 +292,64 @@ export async function atomicMutateContact(
         return;
       }
 
-      let mutationResult;
-      try {
-        mutationResult = buildMutation(current);
-      } catch (err) {
-        customError = err;
-        tx.abort();
-        return;
-      }
-
-      if (!mutationResult || !mutationResult.updatedContact) {
-        savedContact = current;
-        savedEvents = [];
-        return;
-      }
-
-      savedContact = {
-        ...mutationResult.updatedContact,
-        version: (current.version || 1) + 1,
-      };
-      savedEvents = Array.isArray(mutationResult.events) ? mutationResult.events : [];
-
-      const getStagesReq = settingsStore.get('customStages');
-      getStagesReq.onsuccess = () => {
+      const eventsReq = eventsStore.index('by_contactId').getAll(contactId);
+      eventsReq.onsuccess = () => {
+        let mutationResult;
         try {
-          const currentStages = {
-            ...defaultCustomStages(),
-            ...(getStagesReq.result?.value || {}),
-          };
-          const stageCheck = maybeAddCustomStage(
-            currentStages,
-            savedContact.group,
-            savedContact.stage
-          );
-          finalCustomStages = stageCheck.value;
-
-          contactsStore.put(savedContact);
-          for (const ev of savedEvents) {
-            eventsStore.put(ev);
-          }
-          if (stageCheck.changed) {
-            settingsStore.put({ key: 'customStages', value: stageCheck.value });
-          }
+          mutationResult = buildMutation(current, eventsReq.result || []);
         } catch (err) {
           customError = err;
           tx.abort();
+          return;
         }
+
+        if (!mutationResult || !mutationResult.updatedContact) {
+          savedContact = current;
+          savedEvents = [];
+          return;
+        }
+
+        savedContact = {
+          ...mutationResult.updatedContact,
+          version: (current.version || 1) + 1,
+        };
+        savedEvents = Array.isArray(mutationResult.events) ? mutationResult.events : [];
+
+        const getStagesReq = settingsStore.get('customStages');
+        getStagesReq.onsuccess = () => {
+          try {
+            const currentStages = {
+              ...defaultCustomStages(),
+              ...(getStagesReq.result?.value || {}),
+            };
+            const stageCheck = maybeAddCustomStage(
+              currentStages,
+              savedContact.group,
+              savedContact.stage
+            );
+            finalCustomStages = stageCheck.value;
+
+            contactsStore.put(savedContact);
+            for (const ev of savedEvents) {
+              eventsStore.put(ev);
+            }
+            if (stageCheck.changed) {
+              settingsStore.put({ key: 'customStages', value: stageCheck.value });
+            }
+          } catch (err) {
+            customError = err;
+            tx.abort();
+          }
+        };
+
+        getStagesReq.onerror = () => {
+          customError = getStagesReq.error;
+          tx.abort();
+        };
       };
 
-      getStagesReq.onerror = () => {
-        customError = getStagesReq.error;
+      eventsReq.onerror = () => {
+        customError = eventsReq.error;
         tx.abort();
       };
     };

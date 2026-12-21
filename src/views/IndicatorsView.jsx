@@ -568,9 +568,12 @@ export function IndicatorsView() {
                   Clique em qualquer dia para ver os contatos e ações executadas naquela data.
                 </p>
               </div>
-              <span className="text-[12px] font-semibold tabular-nums text-brand-black">
+              <span
+                className="text-[12px] font-semibold tabular-nums text-brand-black"
+                title="Soma diária de contatos com interação (sem duplicar múltiplos eventos no mesmo lead no mesmo dia)."
+              >
                 Total: {activity.totals.totalActions}{' '}
-                {activity.totals.totalActions === 1 ? 'ação' : 'ações'}
+                {activity.totals.totalActions === 1 ? 'interação' : 'interações'}
               </span>
             </div>
 
@@ -591,7 +594,12 @@ export function IndicatorsView() {
                       <th className="px-3 py-2.5 font-semibold text-right">Propostas</th>
                       <th className="px-3 py-2.5 font-semibold text-right">Vendas</th>
                       <th className="px-3 py-2.5 font-semibold text-right">Encerrados</th>
-                      <th className="px-4 py-2.5 font-semibold text-right">Total</th>
+                      <th
+                        className="px-4 py-2.5 font-semibold text-right"
+                        title="Soma diária de contatos com interação (sem duplicar múltiplos eventos no mesmo lead no mesmo dia)."
+                      >
+                        Total
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-brand-stone/60 tabular-nums">
@@ -660,8 +668,10 @@ export function IndicatorsView() {
                   <div className="flex items-center justify-between gap-2 pb-2">
                     <span className="editorial-label text-[11px] text-brand-muted">
                       Detalhe de {formatLocalDateShort(selectedDay.date, false)} (
+                      {selectedDay.totalActions}{' '}
+                      {selectedDay.totalActions === 1 ? 'contato' : 'contatos'} ·{' '}
                       {selectedDay.items.length}{' '}
-                      {selectedDay.items.length === 1 ? 'ação' : 'ações'})
+                      {selectedDay.items.length === 1 ? 'registro' : 'registros'})
                     </span>
                     <button
                       type="button"

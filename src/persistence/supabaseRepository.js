@@ -393,13 +393,24 @@ async function fetchSettings() {
 
 async function saveAtomicMutation({ contactId, expectedVersion, buildMutation }) {
   const client = requireClient();
-  const current = await fetchSingleContact(contactId);
+  const [current, eventsRes] = await Promise.all([
+    fetchSingleContact(contactId),
+    client.from('crm_events').select('id, contact_id, type').eq('contact_id', contactId),
+  ]);
+
+  if (eventsRes.error) throw new Error(eventsRes.error.message);
 
   if (expectedVersion !== undefined && current.version !== expectedVersion) {
     throw new ConflictError(current);
   }
 
-  const mutation = buildMutation(current);
+  const existingEvents = (eventsRes.data || []).map((row) => ({
+    id: row.id,
+    contactId: row.contact_id,
+    type: row.type,
+  }));
+
+  const mutation = buildMutation(current, existingEvents);
   if (!mutation || !mutation.updatedContact) {
     return { contact: current, events: [], customStages: null };
   }
@@ -560,7 +571,7 @@ export const supabaseRepository = {
     return saveAtomicMutation({
       contactId,
       expectedVersion,
-      buildMutation: (current) => {
+      buildMutation: (current, existingEvents) => {
         const merged = {
           ...current,
           ...patch,
@@ -579,12 +590,13 @@ export const supabaseRepository = {
           const transition = buildStageTransition(
             { ...merged, stage: current.stage },
             patch.stage,
-            nowIso
+            nowIso,
+            existingEvents
           );
           if (transition) {
             return {
               updatedContact: transition.updatedContact,
-              events: [transition.event],
+              events: transition.event ? [transition.event] : [],
             };
           }
         }
@@ -598,12 +610,12 @@ export const supabaseRepository = {
     return saveAtomicMutation({
       contactId,
       expectedVersion,
-      buildMutation: (current) => {
-        const transition = buildStageTransition(current, newStage, nowIso);
+      buildMutation: (current, existingEvents) => {
+        const transition = buildStageTransition(current, newStage, nowIso, existingEvents);
         if (!transition) return null;
         return {
           updatedContact: transition.updatedContact,
-          events: [transition.event],
+          events: transition.event ? [transition.event] : [],
         };
       },
     });

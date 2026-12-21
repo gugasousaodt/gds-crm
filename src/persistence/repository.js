@@ -55,7 +55,7 @@ export const crmRepository = {
       {
         contactId,
         expectedVersion,
-        buildMutation: (current) => {
+        buildMutation: (current, existingEvents) => {
           const merged = {
             ...current,
             ...patch,
@@ -76,12 +76,13 @@ export const crmRepository = {
             const transition = buildStageTransition(
               { ...merged, stage: current.stage },
               patch.stage,
-              nowIso
+              nowIso,
+              existingEvents
             );
             if (transition) {
               return {
                 updatedContact: transition.updatedContact,
-                events: [transition.event],
+                events: transition.event ? [transition.event] : [],
               };
             }
           }
@@ -102,12 +103,12 @@ export const crmRepository = {
       {
         contactId,
         expectedVersion,
-        buildMutation: (current) => {
-          const transition = buildStageTransition(current, newStage, nowIso);
+        buildMutation: (current, existingEvents) => {
+          const transition = buildStageTransition(current, newStage, nowIso, existingEvents);
           if (!transition) return null;
           return {
             updatedContact: transition.updatedContact,
-            events: [transition.event],
+            events: transition.event ? [transition.event] : [],
           };
         },
       },

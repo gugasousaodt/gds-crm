@@ -64,7 +64,9 @@ describe('Atividade Diária Comercial', () => {
     expect(today.approaches).toBe(1);
     expect(today.followups).toBe(1);
     expect(today.previews).toBe(1);
-    expect(today.totalActions).toBe(3);
+    // c1 teve abordagem + follow-up no mesmo dia e c2 teve prévia -> 2 contatos no total
+    expect(today.totalActions).toBe(2);
+    expect(today.rawEventsCount).toBe(3);
     expect(today.items).toHaveLength(3);
   });
 
@@ -74,8 +76,10 @@ describe('Atividade Diária Comercial', () => {
       todayYmd: '2026-12-17',
     });
     expect(all7d.activeDays).toBe(2);
-    expect(all7d.totals.totalActions).toBe(4);
-    expect(all7d.avgActionsPerActiveDay).toBe(2);
+    // dia 17: 2 contatos (c1, c2); dia 16: 1 contato (c1) -> total 3, média 1.5
+    expect(all7d.totals.totalActions).toBe(3);
+    expect(all7d.totals.rawEventsCount).toBe(4);
+    expect(all7d.avgActionsPerActiveDay).toBe(1.5);
     expect(all7d.days[0].date).toBe('2026-12-17');
     expect(all7d.days[1].date).toBe('2026-12-16');
 
@@ -84,29 +88,28 @@ describe('Atividade Diária Comercial', () => {
       niche: 'Psicologia',
       todayYmd: '2026-12-17',
     });
-    expect(onlyPsic.totals.totalActions).toBe(3);
+    expect(onlyPsic.totals.totalActions).toBe(2);
     expect(onlyPsic.totals.previews).toBe(0);
   });
 
-  it('contabiliza mudanças de etapa para Follow Up 1/2 e reagendamentos na atividade do dia', () => {
-    const customStageEvents = [
+  it('deduplica follow-up e mantém prévia e follow-up sem dobrar o total no mesmo contato/dia', () => {
+    const dedupEvents = [
+      {
+        id: 'ac1',
+        contactId: 'c1',
+        type: EVENT_TYPES.ACTION_COMPLETED,
+        occurredAt: '2026-12-17T18:05:00.000Z',
+        dateProven: true,
+        summary: 'Ação concluída: Follow Up 1',
+      },
       {
         id: 'sc1',
         contactId: 'c1',
         type: EVENT_TYPES.STAGE_CHANGE,
         occurredAt: '2026-12-17T18:10:00.000Z',
         dateProven: true,
-        summary: 'Etapa alterada de Abordado para Follow Up 1',
+        summary: 'Etapa alterada de Prévia enviada para Follow Up 1',
         meta: { toStage: 'Follow Up 1' },
-      },
-      {
-        id: 'sc2',
-        contactId: 'c1',
-        type: EVENT_TYPES.STAGE_CHANGE,
-        occurredAt: '2026-12-17T18:20:00.000Z',
-        dateProven: true,
-        summary: 'Etapa alterada de Follow Up 1 para Follow Up 2',
-        meta: { toStage: 'Follow Up 2' },
       },
       {
         id: 'rs1',
@@ -118,9 +121,66 @@ describe('Atividade Diária Comercial', () => {
       },
     ];
 
-    const today = computeTodayActivitySummary(contacts, customStageEvents, '2026-12-17');
-    expect(today.followups).toBe(2);
-    expect(today.totalActions).toBe(3);
+    const sameContactDedup = computeTodayActivitySummary(contacts, dedupEvents, '2026-12-17');
+    expect(sameContactDedup.followups).toBe(1);
+    expect(sameContactDedup.totalActions).toBe(1);
+    expect(sameContactDedup.items).toHaveLength(3);
+
+    // Mesmo contato com follow-up + prévia no mesmo dia (Opção B)
+    const followupWithPreviewEvents = [
+      {
+        id: 'fp1',
+        contactId: 'c1',
+        type: EVENT_TYPES.ACTION_COMPLETED,
+        occurredAt: '2026-12-17T13:00:00.000Z',
+        dateProven: true,
+        summary: 'Ação concluída: Follow Up 1',
+      },
+      {
+        id: 'fp2',
+        contactId: 'c1',
+        type: EVENT_TYPES.PREVIEW_SENT,
+        occurredAt: '2026-12-17T13:05:00.000Z',
+        dateProven: true,
+        summary: 'Prévia enviada',
+      },
+    ];
+
+    const followupWithPreview = computeTodayActivitySummary(
+      contacts,
+      followupWithPreviewEvents,
+      '2026-12-17'
+    );
+    expect(followupWithPreview.followups).toBe(1);
+    expect(followupWithPreview.previews).toBe(1);
+    expect(followupWithPreview.totalActions).toBe(1);
+    expect(followupWithPreview.items).toHaveLength(2);
+
+    // Dois contatos distintos com mudanças para Follow Up 1 e Follow Up 2
+    const twoContactsEvents = [
+      {
+        id: 'tc1',
+        contactId: 'c1',
+        type: EVENT_TYPES.STAGE_CHANGE,
+        occurredAt: '2026-12-17T14:00:00.000Z',
+        dateProven: true,
+        summary: 'Etapa alterada de Abordado para Follow Up 1',
+        meta: { toStage: 'Follow Up 1' },
+      },
+      {
+        id: 'tc2',
+        contactId: 'c2',
+        type: EVENT_TYPES.STAGE_CHANGE,
+        occurredAt: '2026-12-17T14:10:00.000Z',
+        dateProven: true,
+        summary: 'Etapa alterada de Follow Up 1 para Follow Up 2',
+        meta: { toStage: 'Follow Up 2' },
+      },
+    ];
+
+    const twoContacts = computeTodayActivitySummary(contacts, twoContactsEvents, '2026-12-17');
+    expect(twoContacts.followups).toBe(2);
+    expect(twoContacts.totalActions).toBe(2);
   });
 
   it('calcula semana de segunda a domingo e progresso de meta diária e semanal de abordagens', () => {
