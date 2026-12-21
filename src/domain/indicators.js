@@ -201,6 +201,9 @@ export function computeIndicators(
 
 const TRACKED_ACTIVITY_TYPES = new Set([
   EVENT_TYPES.FIRST_APPROACH,
+  EVENT_TYPES.FOLLOWUP_1,
+  EVENT_TYPES.FOLLOWUP_2,
+  EVENT_TYPES.BREAK_UP,
   EVENT_TYPES.ACTION_COMPLETED,
   EVENT_TYPES.ACTION_RESCHEDULED,
   EVENT_TYPES.STAGE_CHANGE,
@@ -232,7 +235,12 @@ function classifyStageChangeEvent(ev) {
   ) {
     return 'followup';
   }
-  if (stageText.includes('negocia') || stageText.includes('conversa') || stageText.includes('interess')) {
+  if (
+    stageText.includes('negocia') ||
+    stageText.includes('conversa') ||
+    stageText.includes('interess') ||
+    stageText.includes('responde')
+  ) {
     return 'response';
   }
   return 'other';
@@ -320,8 +328,14 @@ export function computeDailyActivity(
     const contactKey = ev.contactId || ev.id;
 
     if (ev.type === EVENT_TYPES.FIRST_APPROACH) sets.approachContacts.add(contactKey);
-    else if (ev.type === EVENT_TYPES.ACTION_COMPLETED) sets.followupContacts.add(contactKey);
-    else if (ev.type === EVENT_TYPES.STAGE_CHANGE) {
+    else if (
+      ev.type === EVENT_TYPES.ACTION_COMPLETED ||
+      ev.type === EVENT_TYPES.FOLLOWUP_1 ||
+      ev.type === EVENT_TYPES.FOLLOWUP_2 ||
+      ev.type === EVENT_TYPES.BREAK_UP
+    ) {
+      sets.followupContacts.add(contactKey);
+    } else if (ev.type === EVENT_TYPES.STAGE_CHANGE) {
       const kind = classifyStageChangeEvent(ev);
       if (kind === 'followup') sets.followupContacts.add(contactKey);
       else if (kind === 'response') sets.responseContacts.add(contactKey);

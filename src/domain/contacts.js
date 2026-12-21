@@ -215,7 +215,7 @@ export function buildStageTransition(
 
 export function buildCompleteAction(
   contact,
-  { completionNote = '', nextAction = '', nextActionDue = '' },
+  { completionNote = '', nextAction = '', nextActionDue = '', leadResponded = false },
   nowIso = new Date().toISOString()
 ) {
   const cleanedDue = (nextActionDue || '').trim();
@@ -247,7 +247,25 @@ export function buildCompleteAction(
     },
   });
 
-  return { updatedContact, event };
+  const events = [event];
+  if (leadResponded) {
+    events.push(
+      createEventRecord({
+        contactId: contact.id,
+        type: EVENT_TYPES.RESPONSE,
+        occurredAt: nowIso,
+        dateProven: true,
+        summary: 'Resposta recebida',
+        details: completionNote,
+        meta: {
+          viaActionCompleted: true,
+          completedAction: completedText,
+        },
+      })
+    );
+  }
+
+  return { updatedContact, event, events };
 }
 
 export function buildRescheduleAction(
@@ -393,6 +411,7 @@ export function buildCloseContact(contact, payload, nowIso = new Date().toISOStr
   const closureReason = (payload.closureReason || '').trim();
   const closureNote = (payload.closureNote || '').trim();
   const doNotContact = Boolean(payload.doNotContact);
+  const leadResponded = Boolean(payload.leadResponded);
 
   const updatedContact = {
     ...contact,
@@ -436,7 +455,25 @@ export function buildCloseContact(contact, payload, nowIso = new Date().toISOStr
     },
   });
 
-  return { updatedContact, event };
+  const events = leadResponded
+    ? [
+        createEventRecord({
+          contactId: contact.id,
+          type: EVENT_TYPES.RESPONSE,
+          occurredAt: nowIso,
+          dateProven: true,
+          summary: 'Resposta recebida',
+          details: closureNote || closureReason,
+          meta: {
+            viaCloseContact: true,
+            closureReason,
+          },
+        }),
+        event,
+      ]
+    : [event];
+
+  return { updatedContact, event, events };
 }
 
 export function buildReactivateContact(contact, targetGroup = WALLETS.PROSPECTION, nowIso = new Date().toISOString()) {
@@ -470,9 +507,25 @@ export function buildReactivateContact(contact, targetGroup = WALLETS.PROSPECTIO
   return { updatedContact, event };
 }
 
+function normalizeStageMatchKey(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[-_\s]+/g, ' ')
+    .toLowerCase()
+    .trim();
+}
+
+function resolveMatchingStageName(targetName, availableStages = []) {
+  const targetKey = normalizeStageMatchKey(targetName);
+  if (!targetKey || !Array.isArray(availableStages)) return targetName;
+  const match = availableStages.find((stage) => normalizeStageMatchKey(stage) === targetKey);
+  return match || targetName;
+}
+
 export function buildManualEvent(
   contact,
-  { type, details = '', occurredAt, syncStage = false },
+  { type, details = '', occurredAt, syncStage = false, availableStages = [] },
   nowIso = new Date().toISOString()
 ) {
   const finalOccurredAt = occurredAt || nowIso;
@@ -485,16 +538,20 @@ export function buildManualEvent(
   if (syncStage && contact.group === WALLETS.PROSPECTION) {
     const reverseMap = {
       [EVENT_TYPES.FIRST_APPROACH]: 'Abordado',
+      [EVENT_TYPES.FOLLOWUP_1]: 'Follow Up 1',
+      [EVENT_TYPES.FOLLOWUP_2]: 'Follow Up 2',
+      [EVENT_TYPES.BREAK_UP]: 'Break Up',
       [EVENT_TYPES.RESPONSE]: 'Em conversa',
       [EVENT_TYPES.PREVIEW_SENT]: 'Prévia enviada',
       [EVENT_TYPES.PROPOSAL_SENT]: 'Proposta enviada',
     };
     const mapped = reverseMap[type];
-    if (mapped && mapped !== contact.stage) {
-      stageTarget = mapped;
+    const resolvedStage = mapped ? resolveMatchingStageName(mapped, availableStages) : null;
+    if (resolvedStage && resolvedStage !== contact.stage) {
+      stageTarget = resolvedStage;
       updatedContact = {
         ...updatedContact,
-        stage: mapped,
+        stage: resolvedStage,
       };
     }
   }

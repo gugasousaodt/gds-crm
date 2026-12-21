@@ -126,7 +126,7 @@ export const crmRepository = {
           const result = buildCompleteAction(current, payload, nowIso);
           return {
             updatedContact: result.updatedContact,
-            events: [result.event],
+            events: result.events || [result.event],
           };
         },
       },
@@ -198,7 +198,7 @@ export const crmRepository = {
           const result = buildCloseContact(current, payload, nowIso);
           return {
             updatedContact: result.updatedContact,
-            events: [result.event],
+            events: result.events || [result.event],
           };
         },
       },

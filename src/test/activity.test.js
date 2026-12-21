@@ -183,6 +183,89 @@ describe('Atividade Diária Comercial', () => {
     expect(twoContacts.totalActions).toBe(2);
   });
 
+  it('contabiliza eventos manuais de cadência (Follow-up 1, Follow-up 2 e Break-up) em follow-ups com deduplicação', () => {
+    const cadenceEvents = [
+      {
+        id: 'cf1',
+        contactId: 'c1',
+        type: EVENT_TYPES.FOLLOWUP_1,
+        occurredAt: '2026-12-17T10:00:00.000Z',
+        dateProven: true,
+        summary: 'Follow-up 1',
+      },
+      {
+        id: 'cf1_dup',
+        contactId: 'c1',
+        type: EVENT_TYPES.ACTION_COMPLETED,
+        occurredAt: '2026-12-17T10:05:00.000Z',
+        dateProven: true,
+        summary: 'Ação concluída: Follow Up 1',
+      },
+      {
+        id: 'cf2',
+        contactId: 'c2',
+        type: EVENT_TYPES.FOLLOWUP_2,
+        occurredAt: '2026-12-17T11:00:00.000Z',
+        dateProven: true,
+        summary: 'Follow-up 2',
+      },
+      {
+        id: 'cb1',
+        contactId: 'c3',
+        type: EVENT_TYPES.BREAK_UP,
+        occurredAt: '2026-12-17T12:00:00.000Z',
+        dateProven: true,
+        summary: 'Break-up',
+      },
+    ];
+
+    const extendedContacts = [
+      ...contacts,
+      { id: 'c3', businessName: 'Clínica C', niche: 'Estética', approachChannel: 'WhatsApp' },
+    ];
+
+    const summary = computeTodayActivitySummary(extendedContacts, cadenceEvents, '2026-12-17');
+    expect(summary.followups).toBe(3);
+    expect(summary.totalActions).toBe(3);
+    expect(summary.items).toHaveLength(4);
+  });
+
+  it('contabiliza resposta junto com ação concluída sem dobrar total e reconhece etapa Respondeu', () => {
+    const responseEvents = [
+      {
+        id: 'ar1',
+        contactId: 'c1',
+        type: EVENT_TYPES.ACTION_COMPLETED,
+        occurredAt: '2026-12-17T15:00:00.000Z',
+        dateProven: true,
+        summary: 'Ação concluída: Follow Up 1',
+      },
+      {
+        id: 'ar2',
+        contactId: 'c1',
+        type: EVENT_TYPES.RESPONSE,
+        occurredAt: '2026-12-17T15:00:00.000Z',
+        dateProven: true,
+        summary: 'Resposta recebida',
+      },
+      {
+        id: 'ar3',
+        contactId: 'c2',
+        type: EVENT_TYPES.STAGE_CHANGE,
+        occurredAt: '2026-12-17T16:00:00.000Z',
+        dateProven: true,
+        summary: 'Etapa alterada de Abordado para Respondeu',
+        meta: { toStage: 'Respondeu' },
+      },
+    ];
+
+    const summary = computeTodayActivitySummary(contacts, responseEvents, '2026-12-17');
+    expect(summary.followups).toBe(1);
+    expect(summary.responses).toBe(2);
+    expect(summary.totalActions).toBe(2);
+    expect(summary.items).toHaveLength(3);
+  });
+
   it('calcula semana de segunda a domingo e progresso de meta diária e semanal de abordagens', () => {
     // 2026-12-17 é quinta-feira -> segunda 2026-12-14 a domingo 2026-12-20
     expect(getWeekRangeMondayToSunday('2026-12-17')).toEqual({

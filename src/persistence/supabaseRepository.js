@@ -628,7 +628,10 @@ export const supabaseRepository = {
       expectedVersion,
       buildMutation: (current) => {
         const result = buildCompleteAction(current, payload, nowIso);
-        return { updatedContact: result.updatedContact, events: [result.event] };
+        return {
+          updatedContact: result.updatedContact,
+          events: result.events || [result.event],
+        };
       },
     });
   },
@@ -676,7 +679,10 @@ export const supabaseRepository = {
       expectedVersion,
       buildMutation: (current) => {
         const result = buildCloseContact(current, payload, nowIso);
-        return { updatedContact: result.updatedContact, events: [result.event] };
+        return {
+          updatedContact: result.updatedContact,
+          events: result.events || [result.event],
+        };
       },
     });
   },

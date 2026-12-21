@@ -732,4 +732,120 @@ describe('GDS CRM: Domínio, Persistência IndexedDB, Indicadores e Backup', () 
     expect(contactEvents.filter((e) => e.type === EVENT_TYPES.PREVIEW_SENT)).toHaveLength(1);
     expect(contactEvents.filter((e) => e.type === EVENT_TYPES.FIRST_APPROACH)).toHaveLength(1);
   });
+
+  it('Registra Follow-up 2 manualmente e sincroniza etapa existente sem duplicar nome', async () => {
+    const db = freshDbName('cadence_manual_event');
+    const created = await crmRepository.createLead(
+      {
+        businessName: 'Clinica Cadencia',
+        group: WALLETS.PROSPECTION,
+        stage: 'Follow Up 1',
+      },
+      db
+    );
+
+    const res = await crmRepository.recordManualEvent(
+      created.contact.id,
+      {
+        type: EVENT_TYPES.FOLLOWUP_2,
+        details: 'Mensagem enviada no WhatsApp',
+        syncStage: true,
+        availableStages: ['A abordar', 'Abordado', 'Follow Up 1', 'Follow Up 2', 'Break Up'],
+      },
+      created.contact.version,
+      db
+    );
+
+    expect(res.events).toHaveLength(1);
+    expect(res.events[0].type).toBe(EVENT_TYPES.FOLLOWUP_2);
+    expect(res.events[0].summary).toContain('Follow-up 2');
+    expect(res.contact.stage).toBe('Follow Up 2');
+
+    const resBreak = await crmRepository.recordManualEvent(
+      res.contact.id,
+      {
+        type: EVENT_TYPES.BREAK_UP,
+        details: 'Ultimo retorno',
+        syncStage: true,
+        availableStages: ['A abordar', 'Abordado', 'Follow Up 1', 'Follow Up 2', 'Break Up'],
+      },
+      res.contact.version,
+      db
+    );
+
+    expect(resBreak.events).toHaveLength(1);
+    expect(resBreak.events[0].type).toBe(EVENT_TYPES.BREAK_UP);
+    expect(resBreak.events[0].summary).toContain('Break-up');
+    expect(resBreak.contact.stage).toBe('Break Up');
+  });
+
+  it('Registra resposta automaticamente ao concluir ação ou encerrar contato com leadResponded', async () => {
+    const db = freshDbName('lead_responded_flow');
+    const created = await crmRepository.createLead(
+      {
+        businessName: 'Clinica Resposta Fluxo',
+        group: WALLETS.PROSPECTION,
+        stage: 'Abordado',
+        nextAction: 'Follow Up 1',
+        nextActionDue: '2026-12-21',
+      },
+      db
+    );
+
+    const approached = await crmRepository.recordManualEvent(
+      created.contact.id,
+      { type: EVENT_TYPES.FIRST_APPROACH, details: 'Abordagem inicial' },
+      created.contact.version,
+      db
+    );
+
+    const completed = await crmRepository.completeNextAction(
+      approached.contact.id,
+      {
+        completionNote: 'Respondeu pedindo mais detalhes',
+        nextAction: 'Enviar previa',
+        nextActionDue: '2026-12-22',
+        leadResponded: true,
+      },
+      approached.contact.version,
+      db
+    );
+
+    expect(completed.events.map((e) => e.type)).toEqual([
+      EVENT_TYPES.ACTION_COMPLETED,
+      EVENT_TYPES.RESPONSE,
+    ]);
+
+    const stateAfterComplete = await crmRepository.loadAll(db);
+    const indicators = computeIndicators(stateAfterComplete.contacts, stateAfterComplete.events, {
+      periodKey: 'all',
+    });
+    expect(indicators.totals.responded).toBe(1);
+
+    // Encerrar outro contato marcando que o lead respondeu
+    const created2 = await crmRepository.createLead(
+      {
+        businessName: 'Clinica Recusa',
+        group: WALLETS.PROSPECTION,
+        stage: 'Abordado',
+      },
+      db
+    );
+    const closed = await crmRepository.closeContact(
+      created2.contact.id,
+      {
+        closureType: CLOSURE_TYPES.LOST,
+        closureReason: 'Sem orçamento no momento',
+        closureNote: 'Agradeceu e disse que nao pode agora',
+        leadResponded: true,
+      },
+      created2.contact.version,
+      db
+    );
+
+    expect(closed.events.map((e) => e.type)).toEqual([
+      EVENT_TYPES.RESPONSE,
+      EVENT_TYPES.CLOSED_LOST,
+    ]);
+  });
 });

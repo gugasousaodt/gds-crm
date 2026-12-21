@@ -43,6 +43,9 @@ export const STAGE_TO_MILESTONE_EVENT = {
 
 export const EVENT_TYPES = {
   FIRST_APPROACH: 'first_approach',
+  FOLLOWUP_1: 'followup_1',
+  FOLLOWUP_2: 'followup_2',
+  BREAK_UP: 'break_up',
   RESPONSE: 'response',
   INTEREST: 'interest',
   PREVIEW_SENT: 'preview_sent',
@@ -59,6 +62,9 @@ export const EVENT_TYPES = {
 
 export const EVENT_LABELS = {
   [EVENT_TYPES.FIRST_APPROACH]: 'Primeira abordagem',
+  [EVENT_TYPES.FOLLOWUP_1]: 'Follow-up 1',
+  [EVENT_TYPES.FOLLOWUP_2]: 'Follow-up 2',
+  [EVENT_TYPES.BREAK_UP]: 'Break-up',
   [EVENT_TYPES.RESPONSE]: 'Resposta recebida',
   [EVENT_TYPES.INTEREST]: 'Interesse confirmado',
   [EVENT_TYPES.PREVIEW_SENT]: 'Prévia enviada',
@@ -76,6 +82,9 @@ export const EVENT_LABELS = {
 export const COMMERCIAL_EVENT_OPTIONS = [
   { type: EVENT_TYPES.NOTE, label: 'Nota' },
   { type: EVENT_TYPES.FIRST_APPROACH, label: 'Primeira abordagem' },
+  { type: EVENT_TYPES.FOLLOWUP_1, label: 'Follow-up 1' },
+  { type: EVENT_TYPES.FOLLOWUP_2, label: 'Follow-up 2' },
+  { type: EVENT_TYPES.BREAK_UP, label: 'Break-up' },
   { type: EVENT_TYPES.RESPONSE, label: 'Resposta' },
   { type: EVENT_TYPES.INTEREST, label: 'Interesse' },
   { type: EVENT_TYPES.PREVIEW_SENT, label: 'Prévia enviada' },

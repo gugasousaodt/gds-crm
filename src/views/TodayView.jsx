@@ -154,6 +154,7 @@ export function TodayView() {
   const [reschedulingContact, setReschedulingContact] = useState(null);
   const [closingContact, setClosingContact] = useState(null);
   const [closingInitialNote, setClosingInitialNote] = useState('');
+  const [closingInitialResponded, setClosingInitialResponded] = useState(false);
 
   const todayYmd = getLocalDateString();
   const todayLong = formatLocalDateLong(new Date());
@@ -668,9 +669,10 @@ export function TodayView() {
         onOpenChange={(open) => {
           if (!open) setCompletingContact(null);
         }}
-        onRequestCloseContact={(targetContact, noteText) => {
+        onRequestCloseContact={(targetContact, noteText, responded) => {
           setCompletingContact(null);
           setClosingInitialNote(noteText || '');
+          setClosingInitialResponded(Boolean(responded));
           setClosingContact(targetContact);
         }}
       />
@@ -685,10 +687,12 @@ export function TodayView() {
         contact={closingContact}
         open={Boolean(closingContact)}
         initialNote={closingInitialNote}
+        initialLeadResponded={closingInitialResponded}
         onOpenChange={(open) => {
           if (!open) {
             setClosingContact(null);
             setClosingInitialNote('');
+            setClosingInitialResponded(false);
           }
         }}
       />

@@ -213,6 +213,7 @@ export function ContactDrawer() {
   const [upsellModalOpen, setUpsellModalOpen] = useState(false);
   const [closeModalOpen, setCloseModalOpen] = useState(false);
   const [closeInitialNote, setCloseInitialNote] = useState('');
+  const [closeInitialResponded, setCloseInitialResponded] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
 
   const drawerRef = useRef(null);
@@ -498,6 +499,7 @@ export function ContactDrawer() {
           type: eventType,
           details: eventText.trim(),
           syncStage: syncStageOnEvent,
+          availableStages: stagesForWallet,
         },
         selectedContact.version
       );
@@ -594,6 +596,9 @@ export function ContactDrawer() {
     selectedContact.group === WALLETS.PROSPECTION &&
     [
       EVENT_TYPES.FIRST_APPROACH,
+      EVENT_TYPES.FOLLOWUP_1,
+      EVENT_TYPES.FOLLOWUP_2,
+      EVENT_TYPES.BREAK_UP,
       EVENT_TYPES.RESPONSE,
       EVENT_TYPES.PREVIEW_SENT,
       EVENT_TYPES.PROPOSAL_SENT,
@@ -1880,9 +1885,10 @@ export function ContactDrawer() {
         contact={selectedContact}
         open={completeModalOpen}
         onOpenChange={setCompleteModalOpen}
-        onRequestCloseContact={(_, noteText) => {
+        onRequestCloseContact={(_, noteText, responded) => {
           setCompleteModalOpen(false);
           setCloseInitialNote(noteText || '');
+          setCloseInitialResponded(Boolean(responded));
           setCloseModalOpen(true);
         }}
       />
@@ -1900,9 +1906,13 @@ export function ContactDrawer() {
         contact={selectedContact}
         open={closeModalOpen}
         initialNote={closeInitialNote}
+        initialLeadResponded={closeInitialResponded}
         onOpenChange={(open) => {
           setCloseModalOpen(open);
-          if (!open) setCloseInitialNote('');
+          if (!open) {
+            setCloseInitialNote('');
+            setCloseInitialResponded(false);
+          }
         }}
         onRequestDelete={() => setDeleteModalOpen(true)}
       />

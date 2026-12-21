@@ -28,6 +28,7 @@ export function CompleteActionModal({
   const [completionNote, setCompletionNote] = useState('');
   const [nextAction, setNextAction] = useState('');
   const [nextActionDue, setNextActionDue] = useState('');
+  const [leadResponded, setLeadResponded] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -36,6 +37,7 @@ export function CompleteActionModal({
       setCompletionNote('');
       setNextAction('');
       setNextActionDue('');
+      setLeadResponded(false);
       setError('');
     }
   }, [open, contact?.id]);
@@ -52,7 +54,7 @@ export function CompleteActionModal({
     try {
       const updated = await completeNextAction(
         contact.id,
-        { completionNote, nextAction, nextActionDue },
+        { completionNote, nextAction, nextActionDue, leadResponded },
         contact.version
       );
       onOpenChange(false);
@@ -98,6 +100,21 @@ export function CompleteActionModal({
             className="mt-1.5 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 py-2 text-[14px] text-brand-black placeholder:text-brand-muted/70 focus:border-brand-black focus:outline-none"
           />
         </div>
+
+        <label className="flex items-start gap-2.5 rounded-[6px] border border-brand-stone bg-brand-ivory/60 px-3 py-2.5 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={leadResponded}
+            onChange={(e) => setLeadResponded(e.target.checked)}
+            className="mt-0.5 h-4 w-4 accent-brand-black"
+          />
+          <span className="text-[13px] text-brand-black text-pretty">
+            O lead respondeu{' '}
+            <span className="text-brand-muted">
+              (registra a resposta na linha do tempo e nos indicadores)
+            </span>
+          </span>
+        </label>
 
         <div className="border-t border-brand-stone pt-4">
           <p className="text-[13px] font-semibold text-brand-black">
@@ -169,7 +186,7 @@ export function CompleteActionModal({
               disabled={submitting}
               onClick={() => {
                 onOpenChange(false);
-                onRequestCloseContact(contact, completionNote.trim());
+                onRequestCloseContact(contact, completionNote.trim(), leadResponded);
               }}
               className="rounded-[6px] px-2.5 py-1.5 text-[13px] font-medium text-status-error hover:bg-[#FCECEB] cursor-pointer transition-colors"
             >
@@ -682,6 +699,7 @@ export function CloseContactModal({
   onSuccess,
   onRequestDelete,
   initialNote = '',
+  initialLeadResponded = false,
 }) {
   const { closeContactAction } = useCrm();
   const defaultType =
@@ -690,6 +708,7 @@ export function CloseContactModal({
   const [closureReason, setClosureReason] = useState('');
   const [closureNote, setClosureNote] = useState('');
   const [doNotContact, setDoNotContact] = useState(false);
+  const [leadResponded, setLeadResponded] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -701,9 +720,10 @@ export function CloseContactModal({
       setClosureReason('');
       setClosureNote(initialNote || '');
       setDoNotContact(Boolean(contact.doNotContact));
+      setLeadResponded(Boolean(initialLeadResponded));
       setError('');
     }
-  }, [open, contact, initialNote]);
+  }, [open, contact, initialNote, initialLeadResponded]);
 
   if (!contact) return null;
 
@@ -717,7 +737,7 @@ export function CloseContactModal({
     try {
       const updated = await closeContactAction(
         contact.id,
-        { closureType, closureReason, closureNote, doNotContact },
+        { closureType, closureReason, closureNote, doNotContact, leadResponded },
         contact.version
       );
       onOpenChange(false);
@@ -810,6 +830,21 @@ export function CloseContactModal({
             className="mt-1.5 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 py-2 text-[14px] text-brand-black focus:border-brand-black focus:outline-none"
           />
         </div>
+
+        <label className="flex items-start gap-2.5 rounded-[6px] border border-brand-stone bg-brand-ivory/60 px-3 py-2.5 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={leadResponded}
+            onChange={(e) => setLeadResponded(e.target.checked)}
+            className="mt-0.5 h-4 w-4 accent-brand-black"
+          />
+          <span className="text-[13px] text-brand-black text-pretty">
+            O lead respondeu{' '}
+            <span className="text-brand-muted">
+              (registra a resposta na linha do tempo e nos indicadores)
+            </span>
+          </span>
+        </label>
 
         <label className="flex items-start gap-2.5 rounded-[6px] border border-brand-stone bg-brand-ivory/70 p-3 cursor-pointer">
           <input
