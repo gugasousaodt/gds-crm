@@ -34,6 +34,7 @@ import {
 } from '../components/modals/ActionModals.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { ModalDialog } from '../components/ui/Dialog.jsx';
+import { TodayGoalVisual } from '../components/indicators/TodayGoalVisual.jsx';
 
 function QueueRow({
   contact,
@@ -139,6 +140,7 @@ export function TodayView() {
     setQuickLeadOpen,
     setActiveView,
     openFinanceTab,
+    openIndicatorsTab,
   } = useCrm();
 
   const [showUnplanned, setShowUnplanned] = useState(false);
@@ -365,77 +367,12 @@ export function TodayView() {
             </div>
           </div>
 
-          {approachGoalProgress.dailyGoal > 0 || approachGoalProgress.weeklyGoal > 0 ? (
-            <div className="border-t border-brand-stone/60 pt-2.5 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                <div className="flex flex-wrap items-center gap-2">
-                  {approachGoalProgress.dailyGoal > 0 ? (
-                    approachGoalProgress.dailyMet ? (
-                      <span className="inline-flex items-center rounded-[4px] border border-[#C5E3D1] bg-[#E8F4ED] px-2 py-0.5 font-semibold text-[#1D6A40]">
-                        Meta de abordagens de hoje batida ({approachGoalProgress.todayCount}/
-                        {approachGoalProgress.dailyGoal})
-                      </span>
-                    ) : (
-                      <span className="text-brand-graphite">
-                        <strong className="font-semibold text-brand-accent">
-                          {approachGoalProgress.dailyRemaining === 1
-                            ? 'Falta 1 abordagem'
-                            : `Faltam ${approachGoalProgress.dailyRemaining} abordagens`}
-                        </strong>{' '}
-                        para bater a meta de hoje.
-                      </span>
-                    )
-                  ) : null}
-
-                  {approachGoalProgress.dailyGoal > 0 && !approachGoalProgress.dailyMet ? (
-                    <button
-                      type="button"
-                      onClick={() => setActiveView('triagem')}
-                      className="font-semibold text-brand-black underline-offset-2 hover:underline cursor-pointer"
-                    >
-                      Ir para Triagem
-                    </button>
-                  ) : null}
-                </div>
-
-                {approachGoalProgress.weeklyGoal > 0 ? (
-                  <span
-                    className={`tabular-nums ${
-                      approachGoalProgress.weeklyMet
-                        ? 'font-semibold text-[#1D6A40]'
-                        : 'text-brand-muted'
-                    }`}
-                  >
-                    Semana (seg a dom):{' '}
-                    <strong className="text-brand-black">
-                      {approachGoalProgress.weekCount} / {approachGoalProgress.weeklyGoal}
-                    </strong>
-                    {approachGoalProgress.weeklyMet
-                      ? ' (batida)'
-                      : ` (faltam ${approachGoalProgress.weeklyRemaining})`}
-                  </span>
-                ) : null}
-              </div>
-
-              {approachGoalProgress.dailyGoal > 0 ? (
-                <div
-                  className="h-1.5 w-full overflow-hidden rounded-full bg-brand-ivory"
-                  role="progressbar"
-                  aria-label="Progresso da meta diária de abordagens"
-                  aria-valuenow={approachGoalProgress.todayCount}
-                  aria-valuemin={0}
-                  aria-valuemax={approachGoalProgress.dailyGoal}
-                >
-                  <div
-                    className={`h-full rounded-full transition-all duration-300 ${
-                      approachGoalProgress.dailyMet ? 'bg-[#1D6A40]' : 'bg-brand-accent'
-                    }`}
-                    style={{ width: `${Math.round(approachGoalProgress.dailyPct * 100)}%` }}
-                  />
-                </div>
-              ) : null}
-            </div>
-          ) : null}
+          <TodayGoalVisual
+            approachGoalProgress={approachGoalProgress}
+            challenge={challenge}
+            onGoToTriage={() => setActiveView('triagem')}
+            onOpenFullHeatmap={() => openIndicatorsTab('atividade')}
+          />
 
           {showTodayDone && todayActivity.items.length > 0 ? (
             <div className="mt-3 border-t border-brand-stone pt-2">

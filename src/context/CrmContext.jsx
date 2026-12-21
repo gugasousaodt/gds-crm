@@ -60,6 +60,7 @@ export function CrmProvider({
     schemaMissing: false,
   });
   const [financeSubTab, setFinanceSubTab] = useState('painel');
+  const [indicatorsSubTab, setIndicatorsSubTab] = useState('funil');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
 
@@ -468,6 +469,11 @@ export function CrmProvider({
     setActiveView('financeiro');
   }, []);
 
+  const openIndicatorsTab = useCallback((subTab = 'funil') => {
+    setIndicatorsSubTab(subTab);
+    setActiveView('indicadores');
+  }, []);
+
   const updatePreferences = useCallback(
     async (patch, toastMessage = 'Preferências salvas.') => {
       const next = { ...(preferences || {}), ...(patch || {}) };
@@ -770,6 +776,9 @@ export function CrmProvider({
       financeSubTab,
       setFinanceSubTab,
       openFinanceTab,
+      indicatorsSubTab,
+      setIndicatorsSubTab,
+      openIndicatorsTab,
       loading,
       loadError,
       activeView,
@@ -842,6 +851,8 @@ export function CrmProvider({
       finance,
       financeSubTab,
       openFinanceTab,
+      indicatorsSubTab,
+      openIndicatorsTab,
       loading,
       loadError,
       activeView,

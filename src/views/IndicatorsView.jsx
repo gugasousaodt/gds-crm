@@ -31,12 +31,15 @@ export function IndicatorsView() {
     filtersByView,
     updateViewFilter,
     openContact,
+    indicatorsSubTab,
+    setIndicatorsSubTab,
   } = useCrm();
   const filters = filtersByView.indicadores;
   const dailyApproachGoal = Number(preferences?.dailyApproachGoal) || 0;
   const todayYmd = getLocalDateString();
   const tableSectionRef = useRef(null);
-  const [activeTab, setActiveTab] = useState('funil'); // 'funil' | 'atividade'
+  const activeTab = indicatorsSubTab;
+  const setActiveTab = setIndicatorsSubTab;
   const [expandedDate, setExpandedDate] = useState(null);
 
   const approachPlan = useMemo(
