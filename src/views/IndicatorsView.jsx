@@ -573,7 +573,7 @@ export function IndicatorsView() {
               </div>
               <span
                 className="text-[12px] font-semibold tabular-nums text-brand-black"
-                title="Soma diária de contatos com interação (sem duplicar múltiplos eventos no mesmo lead no mesmo dia)."
+                title="Soma diária de contatos trabalhados em ações válidas para venda (exclui reagendamentos e encerramentos)."
               >
                 Total: {activity.totals.totalActions}{' '}
                 {activity.totals.totalActions === 1 ? 'interação' : 'interações'}
@@ -599,7 +599,7 @@ export function IndicatorsView() {
                       <th className="px-3 py-2.5 font-semibold text-right">Encerrados</th>
                       <th
                         className="px-4 py-2.5 font-semibold text-right"
-                        title="Soma diária de contatos com interação (sem duplicar múltiplos eventos no mesmo lead no mesmo dia)."
+                        title="Soma diária de contatos trabalhados em ações válidas para venda (exclui reagendamentos e encerramentos)."
                       >
                         Total
                       </th>

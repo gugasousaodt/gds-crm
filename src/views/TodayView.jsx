@@ -318,6 +318,14 @@ export function TodayView() {
                   {todayActivity.followups}
                 </strong>
               </span>
+              {todayActivity.responses > 0 ? (
+                <span className="tabular-nums text-brand-graphite">
+                  Respostas:{' '}
+                  <strong className="font-semibold text-brand-black">
+                    {todayActivity.responses}
+                  </strong>
+                </span>
+              ) : null}
               <span className="tabular-nums text-brand-graphite">
                 Prévias:{' '}
                 <strong className="font-semibold text-brand-black">
@@ -330,9 +338,26 @@ export function TodayView() {
                   {todayActivity.proposals}
                 </strong>
               </span>
+              {todayActivity.sales > 0 ? (
+                <span className="tabular-nums text-[#1D6A40]">
+                  Vendas:{' '}
+                  <strong className="font-semibold">{todayActivity.sales}</strong>
+                </span>
+              ) : null}
+              {todayActivity.closures > 0 ? (
+                <span
+                  className="tabular-nums text-brand-muted"
+                  title="Descartes e encerramentos do dia (não somam no Total de ações comerciais)."
+                >
+                  Encerrados:{' '}
+                  <strong className="font-semibold text-brand-graphite">
+                    {todayActivity.closures}
+                  </strong>
+                </span>
+              ) : null}
               <span
                 className="tabular-nums text-brand-graphite"
-                title="Contatos com interação hoje (sem somar dobrado quando o mesmo lead tem follow-up e prévia ou ajuste de etapa no mesmo dia)."
+                title="Contatos trabalhados em ações válidas para venda hoje (exclui reagendamentos e encerramentos; sem somar dobrado quando o mesmo lead tem mais de um registro no dia)."
               >
                 Total:{' '}
                 <strong className="font-semibold text-brand-black">
@@ -351,7 +376,7 @@ export function TodayView() {
                 <span>{effectiveDailyGoal > 0 || weeklyApproachGoal > 0 ? 'Editar meta' : 'Definir meta'}</span>
               </button>
 
-              {todayActivity.totalActions > 0 ? (
+              {todayActivity.items.length > 0 ? (
                 <button
                   type="button"
                   onClick={() => setShowTodayDone((v) => !v)}

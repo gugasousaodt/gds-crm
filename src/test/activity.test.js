@@ -124,7 +124,8 @@ describe('Atividade Diária Comercial', () => {
     const sameContactDedup = computeTodayActivitySummary(contacts, dedupEvents, '2026-12-17');
     expect(sameContactDedup.followups).toBe(1);
     expect(sameContactDedup.totalActions).toBe(1);
-    expect(sameContactDedup.items).toHaveLength(3);
+    // ACTION_RESCHEDULED fica fora dos itens de atividade realizada
+    expect(sameContactDedup.items).toHaveLength(2);
 
     // Mesmo contato com follow-up + prévia no mesmo dia (Opção B)
     const followupWithPreviewEvents = [
@@ -264,6 +265,73 @@ describe('Atividade Diária Comercial', () => {
     expect(summary.responses).toBe(2);
     expect(summary.totalActions).toBe(2);
     expect(summary.items).toHaveLength(3);
+  });
+
+  it('exclui reagendamentos, mudanças administrativas e encerramentos do total de ações válidas para venda', () => {
+    const onlyRescheduled = computeTodayActivitySummary(
+      contacts,
+      [
+        {
+          id: 'r1',
+          contactId: 'c1',
+          type: EVENT_TYPES.ACTION_RESCHEDULED,
+          occurredAt: '2026-12-21T12:00:00.000Z',
+          dateProven: true,
+          summary: 'Retorno reagendado',
+        },
+        {
+          id: 'adm1',
+          contactId: 'c2',
+          type: EVENT_TYPES.STAGE_CHANGE,
+          occurredAt: '2026-12-21T12:05:00.000Z',
+          dateProven: true,
+          summary: 'Etapa alterada de A abordar para Etapa interna',
+          meta: { toStage: 'Etapa interna' },
+        },
+      ],
+      '2026-12-21'
+    );
+    expect(onlyRescheduled.totalActions).toBe(0);
+    expect(onlyRescheduled.items).toHaveLength(0);
+
+    const onlyClosed = computeTodayActivitySummary(
+      contacts,
+      [
+        {
+          id: 'cl1',
+          contactId: 'c1',
+          type: EVENT_TYPES.CLOSED_LOST,
+          occurredAt: '2026-12-21T13:00:00.000Z',
+          dateProven: true,
+          summary: 'Negociação perdida',
+        },
+      ],
+      '2026-12-21'
+    );
+    expect(onlyClosed.closures).toBe(1);
+    expect(onlyClosed.totalActions).toBe(0);
+    expect(onlyClosed.items).toHaveLength(1);
+
+    const combinedEvents = [
+      { id: 'x1', contactId: 'c1', type: EVENT_TYPES.FIRST_APPROACH, occurredAt: '2026-12-21T10:00:00.000Z', dateProven: true },
+      { id: 'x2', contactId: 'c2', type: EVENT_TYPES.ACTION_COMPLETED, occurredAt: '2026-12-21T10:10:00.000Z', dateProven: true },
+      { id: 'x3', contactId: 'c3', type: EVENT_TYPES.SALE, occurredAt: '2026-12-21T10:20:00.000Z', dateProven: true },
+      { id: 'x4', contactId: 'c4', type: EVENT_TYPES.CLOSED_LOST, occurredAt: '2026-12-21T10:30:00.000Z', dateProven: true },
+      { id: 'x5', contactId: 'c5', type: EVENT_TYPES.CLOSED_ENDED, occurredAt: '2026-12-21T10:40:00.000Z', dateProven: true },
+      { id: 'x6', contactId: 'c6', type: EVENT_TYPES.ACTION_RESCHEDULED, occurredAt: '2026-12-21T11:00:00.000Z', dateProven: true },
+      { id: 'x7', contactId: 'c7', type: EVENT_TYPES.ACTION_RESCHEDULED, occurredAt: '2026-12-21T11:10:00.000Z', dateProven: true },
+      { id: 'x8', contactId: 'c8', type: EVENT_TYPES.ACTION_RESCHEDULED, occurredAt: '2026-12-21T11:20:00.000Z', dateProven: true },
+    ];
+    const combined = computeDailyActivity(contacts, combinedEvents, {
+      periodKey: 'today',
+      todayYmd: '2026-12-21',
+    });
+    expect(combined.totals.approaches).toBe(1);
+    expect(combined.totals.followups).toBe(1);
+    expect(combined.totals.sales).toBe(1);
+    expect(combined.totals.closures).toBe(2);
+    expect(combined.totals.totalActions).toBe(3);
+    expect(combined.activeDays).toBe(1);
   });
 
   it('calcula semana de segunda a domingo e progresso de meta diária e semanal de abordagens', () => {

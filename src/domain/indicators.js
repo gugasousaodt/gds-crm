@@ -205,7 +205,6 @@ const TRACKED_ACTIVITY_TYPES = new Set([
   EVENT_TYPES.FOLLOWUP_2,
   EVENT_TYPES.BREAK_UP,
   EVENT_TYPES.ACTION_COMPLETED,
-  EVENT_TYPES.ACTION_RESCHEDULED,
   EVENT_TYPES.STAGE_CHANGE,
   EVENT_TYPES.RESPONSE,
   EVENT_TYPES.INTEREST,
@@ -278,9 +277,9 @@ function makeDayActivitySets() {
 /**
  * Agrupa o volume operacional de atividades executadas dia a dia (abordagens, follow-ups concluídos,
  * respostas, prévias, propostas, vendas e encerramentos) a partir dos eventos comprovados do CRM.
- * Cada categoria e o total diário são deduplicados por contato na mesma data:
- * múltiplos eventos no mesmo lead (ex.: follow-up + mudança de etapa + prévia) contam no máximo
- * 1 por categoria e 1 interação no total do dia, preservando todos os registros em `items`.
+ * Reagendamentos e mudanças de etapa administrativas ficam de fora da contagem.
+ * Encerramentos (descartes) aparecem em `closures` e no histórico do dia, mas não somam em `totalActions`.
+ * Cada categoria e o total diário são deduplicados por contato na mesma data, preservando os registros em `items`.
  */
 export function computeDailyActivity(
   contacts = [],
@@ -316,6 +315,10 @@ export function computeDailyActivity(
       if (contactChannel !== channel) continue;
     }
 
+    if (ev.type === EVENT_TYPES.STAGE_CHANGE && classifyStageChangeEvent(ev) === 'other') {
+      continue;
+    }
+
     if (!byDateMap.has(localDate)) {
       byDateMap.set(localDate, {
         date: localDate,
@@ -327,6 +330,7 @@ export function computeDailyActivity(
     const { sets } = dayEntry;
     const contactKey = ev.contactId || ev.id;
 
+    let countsAsActive = true;
     if (ev.type === EVENT_TYPES.FIRST_APPROACH) sets.approachContacts.add(contactKey);
     else if (
       ev.type === EVENT_TYPES.ACTION_COMPLETED ||
@@ -346,9 +350,12 @@ export function computeDailyActivity(
     else if (ev.type === EVENT_TYPES.SALE) sets.saleContacts.add(contactKey);
     else if (ev.type === EVENT_TYPES.CLOSED_LOST || ev.type === EVENT_TYPES.CLOSED_ENDED) {
       sets.closureContacts.add(contactKey);
+      countsAsActive = false;
     }
 
-    sets.activeContacts.add(contactKey);
+    if (countsAsActive) {
+      sets.activeContacts.add(contactKey);
+    }
     dayEntry.items.push({ event: ev, contact });
   }
 
@@ -386,7 +393,7 @@ export function computeDailyActivity(
     })
     .sort((a, b) => b.date.localeCompare(a.date));
 
-  const activeDays = days.length;
+  const activeDays = days.filter((d) => d.totalActions > 0).length;
   const avgActionsPerActiveDay = activeDays > 0 ? totals.totalActions / activeDays : 0;
 
   return {
