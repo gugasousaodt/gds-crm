@@ -800,6 +800,44 @@ export async function deleteMessageTemplateLocal(templateId, dbName = DB_NAME) {
   });
 }
 
+export async function bulkDeleteMessageTemplatesLocal(templateIds = [], dbName = DB_NAME) {
+  if (!Array.isArray(templateIds) || templateIds.length === 0) {
+    return { deletedIds: [] };
+  }
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['messageTemplates'], 'readwrite');
+    const store = tx.objectStore('messageTemplates');
+    for (const id of templateIds) {
+      store.delete(id);
+    }
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'templates_updated' });
+      resolve({ deletedIds: templateIds });
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao excluir templates localmente.'));
+  });
+}
+
+export async function bulkUpdateMessageTemplatesLocal(templates = [], dbName = DB_NAME) {
+  if (!Array.isArray(templates) || templates.length === 0) {
+    return { templates: [] };
+  }
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['messageTemplates'], 'readwrite');
+    const store = tx.objectStore('messageTemplates');
+    for (const tpl of templates) {
+      store.put(tpl);
+    }
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'templates_updated' });
+      resolve({ templates });
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao atualizar templates localmente.'));
+  });
+}
+
 export async function importMessageTemplatesLocal(
   { toCreate = [], toUpdate = [], replaceAll = false } = {},
   dbName = DB_NAME

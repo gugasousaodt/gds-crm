@@ -25,6 +25,8 @@ import {
   atomicRestoreDatabase,
   atomicUpdateEvent,
   DB_NAME,
+  bulkDeleteMessageTemplatesLocal,
+  bulkUpdateMessageTemplatesLocal,
   deleteMessageTemplateLocal,
   importMessageTemplatesLocal,
   putFinanceRecords,
@@ -414,6 +416,14 @@ export const crmRepository = {
 
   async deleteMessageTemplate(templateId, dbName = DB_NAME) {
     return deleteMessageTemplateLocal(templateId, dbName);
+  },
+
+  async bulkDeleteMessageTemplates(templateIds = [], dbName = DB_NAME) {
+    return bulkDeleteMessageTemplatesLocal(templateIds, dbName);
+  },
+
+  async bulkUpdateMessageTemplates(templates = [], dbName = DB_NAME) {
+    return bulkUpdateMessageTemplatesLocal(templates, dbName);
   },
 
   async importMessageTemplatesBatch(payload = {}, dbName = DB_NAME) {

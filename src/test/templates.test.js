@@ -254,4 +254,31 @@ describe('Templates de mensagens (IndexedDB e Backup v2)', () => {
     expect(restored.messageTemplates).toHaveLength(1);
     expect(restored.messageTemplates[0].title).toBe('Follow-up 1 teste');
   });
+
+  it('atualiza e exclui múltiplos templates em lote no repositório local', async () => {
+    const dbName = `test_templates_bulk_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const t1 = createTemplateRecord({ id: 't1', title: 'Um', category: 'Follow-up 1', body: 'Msg 1' });
+    const t2 = createTemplateRecord({ id: 't2', title: 'Dois', category: 'Follow-up 1', body: 'Msg 2' });
+    const t3 = createTemplateRecord({ id: 't3', title: 'Três', category: 'Break-up', body: 'Msg 3' });
+
+    await crmRepository.importMessageTemplatesBatch({ toCreate: [t1, t2, t3] }, dbName);
+
+    const updated = [
+      createTemplateRecord({ ...t1, category: 'Follow-up 2', isFavorite: true }),
+      createTemplateRecord({ ...t2, category: 'Follow-up 2', isFavorite: true }),
+    ];
+    await crmRepository.bulkUpdateMessageTemplates(updated, dbName);
+
+    let state = await crmRepository.loadAll(dbName);
+    const byId = new Map(state.messageTemplates.map((t) => [t.id, t]));
+    expect(byId.get('t1').category).toBe('Follow-up 2');
+    expect(byId.get('t1').isFavorite).toBe(true);
+    expect(byId.get('t2').category).toBe('Follow-up 2');
+    expect(byId.get('t3').category).toBe('Break-up');
+    expect(byId.get('t3').isFavorite).toBe(false);
+
+    await crmRepository.bulkDeleteMessageTemplates(['t1', 't2'], dbName);
+    state = await crmRepository.loadAll(dbName);
+    expect(state.messageTemplates.map((t) => t.id)).toEqual(['t3']);
+  });
 });

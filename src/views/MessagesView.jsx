@@ -23,6 +23,7 @@ import { useCrm } from '../context/CrmContext.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { ModalDialog } from '../components/ui/Dialog.jsx';
 import { ImportTemplatesModal } from '../components/modals/ImportTemplatesModal.jsx';
+import { BulkEditTemplatesModal } from '../components/modals/BulkEditTemplatesModal.jsx';
 import { TemplateFormModal } from '../components/modals/TemplateFormModal.jsx';
 
 export function MessagesView() {
@@ -31,6 +32,8 @@ export function MessagesView() {
     templatesSchemaMissing,
     saveMessageTemplate,
     deleteMessageTemplate,
+    bulkDeleteMessageTemplates,
+    bulkUpdateMessageTemplates,
     toggleTemplateFavorite,
     loadStarterTemplates,
     showToast,
@@ -50,6 +53,10 @@ export function MessagesView() {
   const [copiedId, setCopiedId] = useState(null);
   const [loadingStarters, setLoadingStarters] = useState(false);
   const [showVariablesHelp, setShowVariablesHelp] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [batchBusy, setBatchBusy] = useState(false);
 
   const availableCategories = useMemo(() => {
     const set = new Set(TEMPLATE_CATEGORIES);
@@ -162,10 +169,90 @@ export function MessagesView() {
     }
   };
 
+  const visibleSelectedTemplates = useMemo(
+    () => filteredTemplates.filter((tpl) => selectedIds.has(tpl.id)),
+    [filteredTemplates, selectedIds]
+  );
+
+  const visibleSelectedIds = useMemo(
+    () => visibleSelectedTemplates.map((tpl) => tpl.id),
+    [visibleSelectedTemplates]
+  );
+
+  const allVisibleSelected =
+    filteredTemplates.length > 0 && visibleSelectedIds.length === filteredTemplates.length;
+
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filteredTemplates.map((tpl) => tpl.id)));
+    }
+  };
+
+  const clearSelection = () => {
+    setSelectedIds(new Set());
+  };
+
   const handleConfirmDelete = async () => {
     if (!deletingTemplate) return;
-    await deleteMessageTemplate(deletingTemplate.id);
+    const deletedId = deletingTemplate.id;
+    await deleteMessageTemplate(deletedId);
+    setSelectedIds((prev) => {
+      if (!prev.has(deletedId)) return prev;
+      const next = new Set(prev);
+      next.delete(deletedId);
+      return next;
+    });
     setDeletingTemplate(null);
+  };
+
+  const handleExportSelected = () => {
+    if (visibleSelectedTemplates.length === 0) return;
+    downloadCsvFile(
+      'templates-selecionados-gds-crm.csv',
+      buildTemplatesCsv(visibleSelectedTemplates)
+    );
+    showToast(
+      `${visibleSelectedTemplates.length} ${
+        visibleSelectedTemplates.length === 1 ? 'template exportado' : 'templates exportados'
+      } em CSV.`,
+      'success'
+    );
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    if (visibleSelectedIds.length === 0 || batchBusy) return;
+    setBatchBusy(true);
+    try {
+      await bulkDeleteMessageTemplates(visibleSelectedIds);
+      setSelectedIds(new Set());
+      setBulkDeleteOpen(false);
+    } catch (err) {
+      showToast(err?.message || 'Não foi possível excluir os templates selecionados.', 'error');
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleApplyBulkEdit = async (patch) => {
+    if (visibleSelectedIds.length === 0 || batchBusy) return;
+    setBatchBusy(true);
+    try {
+      await bulkUpdateMessageTemplates(visibleSelectedIds, patch);
+      setSelectedIds(new Set());
+    } finally {
+      setBatchBusy(false);
+    }
   };
 
   const hasActiveFilters = Boolean(
@@ -355,10 +442,28 @@ export function MessagesView() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-brand-muted">
-              <span className="tabular-nums">
-                Exibindo {filteredTemplates.length} de {messageTemplates.length}{' '}
-                {messageTemplates.length === 1 ? 'template' : 'templates'}
-              </span>
+              <div className="flex flex-wrap items-center gap-3">
+                {filteredTemplates.length > 0 ? (
+                  <label className="inline-flex items-center gap-2 font-medium text-brand-black cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectAll}
+                      aria-label={
+                        allVisibleSelected
+                          ? 'Desmarcar todos os templates visíveis'
+                          : 'Selecionar todos os templates visíveis'
+                      }
+                      className="h-4 w-4 accent-brand-black cursor-pointer"
+                    />
+                    <span>{allVisibleSelected ? 'Desmarcar todos' : 'Selecionar todos'}</span>
+                  </label>
+                ) : null}
+                <span className="tabular-nums">
+                  Exibindo {filteredTemplates.length} de {messageTemplates.length}{' '}
+                  {messageTemplates.length === 1 ? 'template' : 'templates'}
+                </span>
+              </div>
               <div className="flex items-center gap-3">
                 {hasActiveFilters ? (
                   <button
@@ -399,6 +504,63 @@ export function MessagesView() {
             ) : null}
           </div>
 
+          {/* Barra de ações em lote */}
+          {visibleSelectedIds.length > 0 ? (
+            <div
+              role="region"
+              aria-label="Ações para templates selecionados"
+              className="flex flex-wrap items-center justify-between gap-2.5 rounded-[8px] border border-brand-black bg-brand-white px-3.5 py-2.5"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[13px] font-semibold text-brand-black tabular-nums">
+                  {visibleSelectedIds.length}{' '}
+                  {visibleSelectedIds.length === 1 ? 'selecionado' : 'selecionados'}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={clearSelection}
+                  disabled={batchBusy}
+                >
+                  Limpar seleção
+                </Button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setBulkEditOpen(true)}
+                  disabled={batchBusy}
+                >
+                  <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>Editar</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleExportSelected}
+                  disabled={batchBusy}
+                >
+                  <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>Exportar (.csv)</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  onClick={() => setBulkDeleteOpen(true)}
+                  disabled={batchBusy}
+                >
+                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>Excluir</span>
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
           {/* Lista de cards */}
           {filteredTemplates.length === 0 ? (
             <div className="rounded-[8px] border border-brand-stone bg-brand-white px-6 py-10 text-center text-[13px] text-brand-muted">
@@ -410,31 +572,45 @@ export function MessagesView() {
                 const isExpanded = expandedIds.has(tpl.id);
                 const isLong = tpl.body.length > 220 || tpl.body.split('\n').length > 4;
                 const isCopied = copiedId === tpl.id;
+                const isSelected = selectedIds.has(tpl.id);
 
                 return (
                   <article
                     key={tpl.id}
-                    className="flex flex-col rounded-[8px] border border-brand-stone bg-brand-white p-4 space-y-3"
+                    className={`flex flex-col rounded-[8px] border p-4 space-y-3 transition-colors ${
+                      isSelected
+                        ? 'border-brand-black bg-brand-ivory/40'
+                        : 'border-brand-stone bg-brand-white'
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 space-y-1">
-                        <h2 className="font-heading text-[15px] font-bold text-brand-black leading-snug break-words text-balance">
-                          {tpl.title}
-                        </h2>
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                          <span className="rounded-[4px] border border-brand-stone bg-brand-ivory px-2 py-0.5 font-medium text-brand-graphite">
-                            {tpl.category}
-                          </span>
-                          {tpl.channel ? (
-                            <span className="rounded-[4px] border border-brand-stone/70 bg-brand-white px-2 py-0.5 text-brand-muted">
-                              {tpl.channel}
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelect(tpl.id)}
+                          aria-label={`Selecionar ${tpl.title}`}
+                          className="mt-1 h-4 w-4 accent-brand-black shrink-0 cursor-pointer"
+                        />
+                        <div className="min-w-0 space-y-1">
+                          <h2 className="font-heading text-[15px] font-bold text-brand-black leading-snug break-words text-balance">
+                            {tpl.title}
+                          </h2>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="rounded-[4px] border border-brand-stone bg-brand-ivory px-2 py-0.5 font-medium text-brand-graphite">
+                              {tpl.category}
                             </span>
-                          ) : null}
-                          {tpl.niche ? (
-                            <span className="rounded-[4px] border border-brand-stone/70 bg-brand-white px-2 py-0.5 text-brand-muted">
-                              {tpl.niche}
-                            </span>
-                          ) : null}
+                            {tpl.channel ? (
+                              <span className="rounded-[4px] border border-brand-stone/70 bg-brand-white px-2 py-0.5 text-brand-muted">
+                                {tpl.channel}
+                              </span>
+                            ) : null}
+                            {tpl.niche ? (
+                              <span className="rounded-[4px] border border-brand-stone/70 bg-brand-white px-2 py-0.5 text-brand-muted">
+                                {tpl.niche}
+                              </span>
+                            ) : null}
+                          </div>
                         </div>
                       </div>
 
@@ -546,6 +722,42 @@ export function MessagesView() {
       />
 
       <ImportTemplatesModal open={importOpen} onOpenChange={setImportOpen} />
+
+      <BulkEditTemplatesModal
+        open={bulkEditOpen}
+        onOpenChange={setBulkEditOpen}
+        selectedCount={visibleSelectedIds.length}
+        onApply={handleApplyBulkEdit}
+      />
+
+      <ModalDialog
+        open={bulkDeleteOpen}
+        onOpenChange={setBulkDeleteOpen}
+        title="Excluir templates selecionados"
+        description={`Tem certeza que deseja excluir ${visibleSelectedIds.length} ${
+          visibleSelectedIds.length === 1 ? 'template selecionado' : 'templates selecionados'
+        }? Essa ação não pode ser desfeita.`}
+        maxWidthClass="max-w-[440px]"
+      >
+        <div className="flex justify-end gap-2 pt-2">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setBulkDeleteOpen(false)}
+            disabled={batchBusy}
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            variant="danger"
+            onClick={handleConfirmBulkDelete}
+            disabled={batchBusy}
+          >
+            {batchBusy ? 'Excluindo...' : `Excluir ${visibleSelectedIds.length}`}
+          </Button>
+        </div>
+      </ModalDialog>
 
       <ModalDialog
         open={Boolean(deletingTemplate)}

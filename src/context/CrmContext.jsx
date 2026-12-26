@@ -807,6 +807,51 @@ export function CrmProvider({
     [repo, showToast]
   );
 
+  const bulkDeleteMessageTemplates = useCallback(
+    async (templateIds = []) => {
+      if (!Array.isArray(templateIds) || templateIds.length === 0) return [];
+      const idSet = new Set(templateIds);
+      await repo.bulkDeleteMessageTemplates(templateIds);
+      setMessageTemplates((prev) => prev.filter((t) => !idSet.has(t.id)));
+      const count = templateIds.length;
+      showToast(
+        `${count} ${count === 1 ? 'template excluído' : 'templates excluídos'}.`,
+        'success'
+      );
+      return templateIds;
+    },
+    [repo, showToast]
+  );
+
+  const bulkUpdateMessageTemplates = useCallback(
+    async (templateIds = [], patch = {}) => {
+      if (!Array.isArray(templateIds) || templateIds.length === 0) return [];
+      const idSet = new Set(templateIds);
+      const targets = messageTemplates.filter((t) => idSet.has(t.id));
+      if (targets.length === 0) return [];
+      const nowIso = new Date().toISOString();
+      const updated = targets.map((tpl) =>
+        createTemplateRecord(
+          {
+            ...tpl,
+            ...patch,
+            updatedAt: nowIso,
+          },
+          nowIso
+        )
+      );
+      await repo.bulkUpdateMessageTemplates(updated);
+      const updatedMap = new Map(updated.map((t) => [t.id, t]));
+      setMessageTemplates((prev) => prev.map((t) => updatedMap.get(t.id) || t));
+      showToast(
+        `${updated.length} ${updated.length === 1 ? 'template atualizado' : 'templates atualizados'}.`,
+        'success'
+      );
+      return updated;
+    },
+    [messageTemplates, repo, showToast]
+  );
+
   const toggleTemplateFavorite = useCallback(
     async (template) => {
       if (!template?.id) return null;
@@ -957,6 +1002,8 @@ export function CrmProvider({
       saveReceivablesBatch,
       saveMessageTemplate,
       deleteMessageTemplate,
+      bulkDeleteMessageTemplates,
+      bulkUpdateMessageTemplates,
       toggleTemplateFavorite,
       importMessageTemplates,
       loadStarterTemplates,
@@ -1036,6 +1083,8 @@ export function CrmProvider({
       saveReceivablesBatch,
       saveMessageTemplate,
       deleteMessageTemplate,
+      bulkDeleteMessageTemplates,
+      bulkUpdateMessageTemplates,
       toggleTemplateFavorite,
       importMessageTemplates,
       loadStarterTemplates,

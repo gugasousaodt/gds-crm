@@ -1268,6 +1268,33 @@ export const supabaseRepository = {
     return { templateId };
   },
 
+  async bulkDeleteMessageTemplates(templateIds = []) {
+    if (!Array.isArray(templateIds) || templateIds.length === 0) {
+      return { deletedIds: [] };
+    }
+    const client = requireClient();
+    const { error } = await client
+      .from('crm_message_templates')
+      .delete()
+      .in('id', templateIds);
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'templates_updated' });
+    return { deletedIds: templateIds };
+  },
+
+  async bulkUpdateMessageTemplates(templates = []) {
+    if (!Array.isArray(templates) || templates.length === 0) {
+      return { templates: [] };
+    }
+    const client = requireClient();
+    const { error } = await client
+      .from('crm_message_templates')
+      .upsert(templates.map(messageTemplateToRow));
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'templates_updated' });
+    return { templates };
+  },
+
   async importMessageTemplatesBatch({ toCreate = [], toUpdate = [], replaceAll = false } = {}) {
     const client = requireClient();
     if (replaceAll) {
