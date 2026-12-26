@@ -34,7 +34,7 @@ export const TEMPLATE_VARIABLES = [
 
 export const TEMPLATE_IMPORT_FIELDS = [
   { key: 'category', label: 'Etapa / Momento' },
-  { key: 'title', label: 'Título', required: true },
+  { key: 'title', label: 'Título' },
   { key: 'body', label: 'Mensagem', required: true },
   { key: 'channel', label: 'Canal' },
   { key: 'niche', label: 'Nicho' },
@@ -405,14 +405,80 @@ export function rankTemplatesForContact(templates = [], contact = null) {
 }
 
 const TEMPLATE_HEADER_HINTS = {
+  body: [
+    'template whatsapp',
+    'template mensagem',
+    'template instagram',
+    'template email',
+    'modelo whatsapp',
+    'modelo mensagem',
+    'mensagem',
+    'texto',
+    'conteudo',
+    'corpo',
+    'copy',
+    'script',
+    'template',
+    'modelo',
+    'body',
+    'message',
+  ],
   category: ['etapa', 'momento', 'categoria', 'estagio', 'fase', 'category', 'stage'],
-  title: ['titulo', 'nome', 'assunto', 'template', 'modelo', 'title', 'name'],
-  body: ['mensagem', 'texto', 'conteudo', 'corpo', 'copy', 'script', 'body', 'message'],
+  title: ['titulo', 'nome', 'assunto', 'subetapa', 'situacao', 'cenario', 'title', 'name'],
   channel: ['canal', 'plataforma', 'meio', 'channel'],
   niche: ['nicho', 'segmento', 'categoria de nicho', 'area', 'niche'],
-  notes: ['observacao', 'observacoes', 'obs', 'nota', 'notas', 'dica', 'quando usar', 'notes'],
+  notes: [
+    'observacao',
+    'observacoes',
+    'obs',
+    'nota',
+    'notas',
+    'dica',
+    'quando usar',
+    'objetivo',
+    'gatilho',
+    'instrucao',
+    'instrucoes',
+    'notes',
+  ],
   isFavorite: ['favorito', 'favorita', 'destaque', 'favorite', 'star'],
 };
+
+const TEMPLATE_DETECT_ORDER = ['body', 'category', 'title', 'channel', 'niche', 'notes', 'isFavorite'];
+
+export function inferChannelFromHeader(headerName = '') {
+  const norm = normalizeKey(headerName);
+  if (!norm) return '';
+  if (norm.includes('whatsapp') || norm.includes('wpp') || norm.includes('whats')) {
+    return 'WhatsApp';
+  }
+  if (norm.includes('instagram') || norm.includes('insta') || norm.includes('direct')) {
+    return 'Instagram';
+  }
+  if (norm.includes('email') || norm.includes('e mail')) {
+    return 'E-mail';
+  }
+  if (norm.includes('ligacao') || norm.includes('telefone')) {
+    return 'Ligação';
+  }
+  return '';
+}
+
+function buildAutoTitleFromRow(category, body) {
+  const cleanCategory = String(category || '').trim();
+  if (cleanCategory && normalizeKey(cleanCategory) !== 'geral') {
+    return cleanCategory;
+  }
+  const firstLine = String(body || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean) || '';
+  if (!firstLine) return 'Template importado';
+  if (firstLine.length <= 48) return firstLine;
+  const sliced = firstLine.slice(0, 48);
+  const lastSpace = sliced.lastIndexOf(' ');
+  return (lastSpace > 20 ? sliced.slice(0, lastSpace) : sliced).trim();
+}
 
 export function autoDetectTemplateColumnMapping(headers = []) {
   const normalized = headers.map((h) => normalizeKey(h));
@@ -424,16 +490,16 @@ export function autoDetectTemplateColumnMapping(headers = []) {
   }
 
   for (const exactOnly of [true, false]) {
-    for (const field of TEMPLATE_IMPORT_FIELDS) {
-      if (mapping[field.key] !== -1) continue;
-      const hints = TEMPLATE_HEADER_HINTS[field.key] || [];
+    for (const fieldKey of TEMPLATE_DETECT_ORDER) {
+      if (mapping[fieldKey] !== -1) continue;
+      const hints = TEMPLATE_HEADER_HINTS[fieldKey] || [];
       for (const hint of hints) {
         const idx = normalized.findIndex((h, i) => {
           if (usedIndexes.has(i) || !h) return false;
           return exactOnly ? h === hint : h.includes(hint);
         });
         if (idx !== -1) {
-          mapping[field.key] = idx;
+          mapping[fieldKey] = idx;
           usedIndexes.add(idx);
           break;
         }
@@ -450,6 +516,7 @@ export function getTemplateIdentityKey(category, title) {
 
 export function prepareTemplateImportPreview({
   rows = [],
+  headers = [],
   mapping = {},
   existingTemplates = [],
   conflictMode = 'update',
@@ -468,6 +535,13 @@ export function prepareTemplateImportPreview({
   const toUpdate = [];
   const skipped = [];
   const invalid = [];
+  const titleColumnMapped = typeof mapping.title === 'number' && mapping.title >= 0;
+  const inferredChannel =
+    (typeof mapping.channel !== 'number' || mapping.channel < 0) &&
+    typeof mapping.body === 'number' &&
+    mapping.body >= 0
+      ? inferChannelFromHeader(headers[mapping.body] || '')
+      : '';
 
   const getCell = (row, fieldKey) => {
     const idx = mapping[fieldKey];
@@ -477,22 +551,40 @@ export function prepareTemplateImportPreview({
 
   rows.forEach((row, index) => {
     const rowNumber = index + 2;
-    const title = getCell(row, 'title');
+    let title = getCell(row, 'title');
     const body = getCell(row, 'body');
     const category = getCell(row, 'category') || 'Geral';
-    const channel = getCell(row, 'channel');
+    const channel = getCell(row, 'channel') || inferredChannel;
     const niche = getCell(row, 'niche');
     const notes = getCell(row, 'notes');
     const rawFav = getCell(row, 'isFavorite');
 
-    const validation = validateTemplateInput({ title, body });
-    if (!validation.valid) {
-      invalid.push({
-        rowNumber,
-        title: title || '(sem título)',
-        reason: Object.values(validation.errors).join(' '),
-      });
-      return;
+    if (!titleColumnMapped) {
+      if (!String(body || '').trim()) {
+        invalid.push({
+          rowNumber,
+          title: '(sem mensagem)',
+          reason: 'Informe o texto da mensagem.',
+        });
+        return;
+      }
+      const baseTitle = buildAutoTitleFromRow(category, body);
+      title = baseTitle;
+      let suffix = 2;
+      while (seenInFile.has(getTemplateIdentityKey(category, title))) {
+        title = `${baseTitle} (${suffix})`;
+        suffix += 1;
+      }
+    } else {
+      const validation = validateTemplateInput({ title, body });
+      if (!validation.valid) {
+        invalid.push({
+          rowNumber,
+          title: title || '(sem título)',
+          reason: Object.values(validation.errors).join(' '),
+        });
+        return;
+      }
     }
 
     const identityKey = getTemplateIdentityKey(category, title);

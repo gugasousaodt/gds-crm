@@ -188,6 +188,40 @@ describe('Templates de mensagens (domínio)', () => {
     expect(replacePreview.toCreate).toHaveLength(1);
     expect(replacePreview.invalid).toHaveLength(1);
   });
+
+  it('detecta Template_WhatsApp como mensagem, infere canal e gera títulos quando não há coluna Título', () => {
+    const headers = ['Etapa', 'Template_WhatsApp', 'Quando_Usar'];
+    const rows = [
+      ['Follow-up 1', 'Oi {{nome}}, tudo bem?', 'Enviar 2 dias depois'],
+      ['Follow-up 1', 'Passando de novo por aqui, {{nome}}!', 'Segunda opção de FU1'],
+      ['Break-up', 'Vou encerrar por aqui, {{nome}}.', 'Último contato'],
+    ];
+
+    const mapping = autoDetectTemplateColumnMapping(headers);
+    expect(mapping.category).toBe(0);
+    expect(mapping.body).toBe(1);
+    expect(mapping.notes).toBe(2);
+    expect(mapping.title).toBe(-1);
+    expect(mapping.channel).toBe(-1);
+
+    const preview = prepareTemplateImportPreview({
+      rows,
+      headers,
+      mapping,
+      existingTemplates: [],
+      conflictMode: 'update',
+    });
+
+    expect(preview.invalid).toHaveLength(0);
+    expect(preview.skipped).toHaveLength(0);
+    expect(preview.toCreate).toHaveLength(3);
+    expect(preview.toCreate.map((t) => t.title)).toEqual([
+      'Follow-up 1',
+      'Follow-up 1 (2)',
+      'Break-up',
+    ]);
+    expect(preview.toCreate.every((t) => t.channel === 'WhatsApp')).toBe(true);
+  });
 });
 
 describe('Templates de mensagens (IndexedDB e Backup v2)', () => {

@@ -6,6 +6,7 @@ import {
   autoDetectTemplateColumnMapping,
   buildStarterTemplateCsv,
   downloadCsvFile,
+  inferChannelFromHeader,
   prepareTemplateImportPreview,
   TEMPLATE_IMPORT_FIELDS,
 } from '../../domain/templates.js';
@@ -88,13 +89,18 @@ export function ImportTemplatesModal({ open, onOpenChange }) {
     if (rows.length === 0) return null;
     return prepareTemplateImportPreview({
       rows,
+      headers,
       mapping,
       existingTemplates: messageTemplates,
       conflictMode,
     });
-  }, [rows, mapping, messageTemplates, conflictMode]);
+  }, [rows, headers, mapping, messageTemplates, conflictMode]);
 
-  const hasRequiredMapped = mapping.title >= 0 && mapping.body >= 0;
+  const hasRequiredMapped = mapping.body >= 0;
+  const inferredChannel =
+    mapping.channel < 0 && mapping.body >= 0
+      ? inferChannelFromHeader(headers[mapping.body] || '')
+      : '';
   const totalChanges = preview ? preview.toCreate.length + preview.toUpdate.length : 0;
 
   const handleConfirm = async () => {
@@ -216,9 +222,23 @@ export function ImportTemplatesModal({ open, onOpenChange }) {
               </div>
               {!hasRequiredMapped ? (
                 <p className="text-[12px] text-status-error">
-                  Mapeie pelo menos as colunas Título e Mensagem para continuar.
+                  Mapeie pelo menos a coluna Mensagem para continuar.
                 </p>
-              ) : null}
+              ) : (
+                <div className="space-y-0.5 text-[12px] text-brand-muted">
+                  {mapping.title < 0 ? (
+                    <p className="text-pretty">
+                      Sem coluna de Título mapeada: o título será gerado automaticamente a partir da
+                      Etapa.
+                    </p>
+                  ) : null}
+                  {inferredChannel ? (
+                    <p className="text-pretty">
+                      Canal detectado automaticamente pelo cabeçalho: {inferredChannel}.
+                    </p>
+                  ) : null}
+                </div>
+              )}
             </div>
 
             {/* Regra de conflito */}
