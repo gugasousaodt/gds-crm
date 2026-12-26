@@ -4,6 +4,7 @@ import {
   Globe,
   Instagram,
   MessageCircle,
+  Plus,
   Search,
   Trash2,
   Upload,
@@ -20,6 +21,7 @@ import {
 } from '../domain/formatters.js';
 import { useCrm } from '../context/CrmContext.jsx';
 import { ImportSpreadsheetModal } from '../components/modals/ImportSpreadsheetModal.jsx';
+import { ExtractedCitiesPanel } from '../components/triage/ExtractedCitiesPanel.jsx';
 import { Button } from '../components/ui/Button.jsx';
 
 const DEFAULT_TRIAGE_FILTERS = { search: '', niche: '', origin: '', channel: '' };
@@ -39,6 +41,7 @@ function hasWhatsApp(c) {
 export function TriageView() {
   const {
     contacts,
+    extractedCities,
     selectedContactId,
     openContact,
     filtersByView,
@@ -49,7 +52,10 @@ export function TriageView() {
     showToast,
   } = useCrm();
 
+  const [activeTab, setActiveTab] = useState('leads');
   const [importOpen, setImportOpen] = useState(false);
+  const [cityModalOpen, setCityModalOpen] = useState(false);
+  const [editingCity, setEditingCity] = useState(null);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [busyId, setBusyId] = useState('');
   const [batchBusy, setBatchBusy] = useState(false);
@@ -235,26 +241,101 @@ export function TriageView() {
   return (
     <div className="space-y-5">
       {/* Cabeçalho */}
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-brand-stone pb-5">
-        <div className="min-w-0">
-          <div className="flex items-baseline gap-3">
-            <h1 className="page-title">Triagem</h1>
-            <span className="tabular-nums text-[14px] font-medium text-brand-muted">
-              {filteredContacts.length}
-              {hasActiveFilters ? ` de ${triageContacts.length}` : ''}
-            </span>
+      <header className="space-y-4 border-b border-brand-stone pb-5">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-3">
+              <h1 className="page-title">Triagem</h1>
+              <span className="tabular-nums text-[14px] font-medium text-brand-muted">
+                {activeTab === 'leads'
+                  ? `${filteredContacts.length}${hasActiveFilters ? ` de ${triageContacts.length}` : ''}`
+                  : `${extractedCities.length} ${extractedCities.length === 1 ? 'cidade' : 'cidades'}`}
+              </span>
+            </div>
+            <p className="mt-1 text-[14px] text-brand-muted text-pretty">
+              {activeTab === 'leads'
+                ? 'Importe planilhas Excel ou CSV, avalie os contatos sem poluir sua agenda e envie para Prospecção em um clique.'
+                : 'Controle quais cidades já foram extraídas ou estão na fila para cada nicho, evitando duplicar buscas e planilhas.'}
+            </p>
           </div>
-          <p className="mt-1 text-[14px] text-brand-muted">
-            Importe planilhas Excel ou CSV, avalie os contatos sem poluir sua agenda e envie para
-            Prospecção em um clique.
-          </p>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {activeTab === 'cidades' ? (
+              <>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    setEditingCity(null);
+                    setCityModalOpen(true);
+                  }}
+                >
+                  <Plus className="h-4 w-4" strokeWidth={2} />
+                  <span>Registrar cidade</span>
+                </Button>
+                <Button variant="secondary" onClick={() => setImportOpen(true)}>
+                  <Upload className="h-4 w-4" strokeWidth={1.75} />
+                  <span>Importar planilha</span>
+                </Button>
+              </>
+            ) : (
+              <Button variant="primary" onClick={() => setImportOpen(true)}>
+                <Upload className="h-4 w-4" strokeWidth={1.75} />
+                <span>Importar planilha</span>
+              </Button>
+            )}
+          </div>
         </div>
 
-        <Button variant="primary" onClick={() => setImportOpen(true)}>
-          <Upload className="h-4 w-4" strokeWidth={1.75} />
-          <span>Importar planilha</span>
-        </Button>
+        <div
+          className="inline-flex rounded-[6px] border border-brand-stone bg-brand-white p-0.5"
+          role="tablist"
+          aria-label="Seções da Triagem"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'leads'}
+            onClick={() => setActiveTab('leads')}
+            className={`rounded-[4px] px-3 py-1.5 text-[12px] font-semibold cursor-pointer transition-colors ${
+              activeTab === 'leads'
+                ? 'bg-brand-black text-brand-ivory'
+                : 'text-brand-graphite hover:text-brand-black'
+            }`}
+          >
+            Leads para avaliar ({triageContacts.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'cidades'}
+            onClick={() => setActiveTab('cidades')}
+            className={`rounded-[4px] px-3 py-1.5 text-[12px] font-semibold cursor-pointer transition-colors ${
+              activeTab === 'cidades'
+                ? 'bg-brand-black text-brand-ivory'
+                : 'text-brand-graphite hover:text-brand-black'
+            }`}
+          >
+            Cidades extraídas ({extractedCities.length})
+          </button>
+        </div>
       </header>
+
+      {activeTab === 'cidades' ? (
+        <ExtractedCitiesPanel
+          modalOpen={cityModalOpen}
+          onModalOpenChange={setCityModalOpen}
+          editingCity={editingCity}
+          onEditCity={(city) => {
+            setEditingCity(city);
+            setCityModalOpen(true);
+          }}
+          onRequestCreate={() => {
+            setEditingCity(null);
+            setCityModalOpen(true);
+          }}
+        />
+      ) : (
+        <>
 
       {/* Filtros + barra de ações em lote */}
       {triageContacts.length > 0 ? (
@@ -619,6 +700,9 @@ export function TriageView() {
             </table>
           </div>
         </div>
+      )}
+
+        </>
       )}
 
       <ImportSpreadsheetModal open={importOpen} onOpenChange={setImportOpen} />

@@ -25,12 +25,15 @@ import {
   atomicRestoreDatabase,
   atomicUpdateEvent,
   DB_NAME,
+  bulkDeleteExtractedCitiesLocal,
   bulkDeleteMessageTemplatesLocal,
   bulkUpdateMessageTemplatesLocal,
+  deleteExtractedCityLocal,
   deleteMessageTemplateLocal,
   importMessageTemplatesLocal,
   putFinanceRecords,
   readAllState,
+  saveExtractedCityLocal,
   saveMessageTemplateLocal,
   saveSetting,
 } from './db.js';
@@ -428,5 +431,19 @@ export const crmRepository = {
 
   async importMessageTemplatesBatch(payload = {}, dbName = DB_NAME) {
     return importMessageTemplatesLocal(payload, dbName);
+  },
+
+  // --- Cidades Extraídas ---
+
+  async saveExtractedCity(record, dbName = DB_NAME) {
+    return saveExtractedCityLocal(record, dbName);
+  },
+
+  async deleteExtractedCity(id, dbName = DB_NAME) {
+    return deleteExtractedCityLocal(id, dbName);
+  },
+
+  async bulkDeleteExtractedCities(ids = [], dbName = DB_NAME) {
+    return bulkDeleteExtractedCitiesLocal(ids, dbName);
   },
 };

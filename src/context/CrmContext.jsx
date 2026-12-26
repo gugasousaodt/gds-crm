@@ -7,6 +7,12 @@ import {
   createTemplateRecord,
   prepareTemplateImportPreview,
 } from '../domain/templates.js';
+import {
+  createExtractedCityRecord,
+  EXTRACTED_CITY_STATUS,
+  findMatchingExtractedCity,
+  getExtractedCityKey,
+} from '../domain/extractedCities.js';
 import { ConflictError, subscribeRemoteChanges } from '../persistence/db.js';
 import { crmRepository } from '../persistence/repository.js';
 import { supabaseRepository } from '../persistence/supabaseRepository.js';
@@ -57,6 +63,8 @@ export function CrmProvider({
   const [meta, setMeta] = useState({ lastBackupAt: null });
   const [messageTemplates, setMessageTemplates] = useState([]);
   const [templatesSchemaMissing, setTemplatesSchemaMissing] = useState(false);
+  const [extractedCities, setExtractedCities] = useState([]);
+  const [extractedCitiesSchemaMissing, setExtractedCitiesSchemaMissing] = useState(false);
   const [finance, setFinance] = useState({
     products: [],
     productPrices: [],
@@ -107,6 +115,8 @@ export function CrmProvider({
       setMeta(state.meta || { lastBackupAt: null });
       setMessageTemplates(state.messageTemplates || []);
       setTemplatesSchemaMissing(Boolean(state.templatesSchemaMissing));
+      setExtractedCities(state.extractedCities || []);
+      setExtractedCitiesSchemaMissing(Boolean(state.extractedCitiesSchemaMissing));
       if (state.finance) {
         setFinance(state.finance);
       }
@@ -923,6 +933,119 @@ export function CrmProvider({
     return res;
   }, [messageTemplates, refreshAll, repo, showToast]);
 
+  const saveExtractedCity = useCallback(
+    async (input, { silent = false } = {}) => {
+      const nowIso = new Date().toISOString();
+      const targetKey = getExtractedCityKey(input?.niche, input?.city, input?.state);
+      const existingById = input?.id
+        ? extractedCities.find((item) => item.id === input.id)
+        : null;
+      const existingByKey =
+        existingById ||
+        extractedCities.find(
+          (item) => getExtractedCityKey(item.niche, item.city, item.state) === targetKey
+        ) ||
+        null;
+
+      const record = createExtractedCityRecord(
+        {
+          ...(existingByKey || {}),
+          ...input,
+          id: existingByKey?.id || input?.id,
+          createdAt: existingByKey?.createdAt || nowIso,
+          updatedAt: nowIso,
+        },
+        nowIso
+      );
+
+      const res = await repo.saveExtractedCity(record);
+      setExtractedCities((prev) =>
+        prev.some((item) => item.id === res.extractedCity.id)
+          ? prev.map((item) => (item.id === res.extractedCity.id ? res.extractedCity : item))
+          : [res.extractedCity, ...prev]
+      );
+      if (!silent) {
+        showToast(existingByKey ? 'Cidade atualizada.' : 'Cidade registrada.', 'success');
+      }
+      return res.extractedCity;
+    },
+    [extractedCities, repo, showToast]
+  );
+
+  const recordExtractedCityFromImport = useCallback(
+    async ({ niche, city, state = '', leadsCount = 0, source = '', fileName = '' }) => {
+      const nowIso = new Date().toISOString();
+      const existing = findMatchingExtractedCity(extractedCities, { niche, city, state });
+      const cleanLeads = Math.max(0, Math.round(Number(leadsCount) || 0));
+
+      const record = existing
+        ? createExtractedCityRecord(
+            {
+              ...existing,
+              state: existing.state || state,
+              status: EXTRACTED_CITY_STATUS.EXTRACTED,
+              extractedAt: getLocalDateString(),
+              leadsCount: (existing.leadsCount || 0) + cleanLeads,
+              source: existing.source || source,
+              notes:
+                existing.notes ||
+                (fileName ? `Planilha: ${fileName}` : ''),
+              updatedAt: nowIso,
+            },
+            nowIso
+          )
+        : createExtractedCityRecord(
+            {
+              niche,
+              city,
+              state,
+              status: EXTRACTED_CITY_STATUS.EXTRACTED,
+              extractedAt: getLocalDateString(),
+              leadsCount: cleanLeads,
+              source,
+              notes: fileName ? `Planilha: ${fileName}` : '',
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            },
+            nowIso
+          );
+
+      const res = await repo.saveExtractedCity(record);
+      setExtractedCities((prev) =>
+        prev.some((item) => item.id === res.extractedCity.id)
+          ? prev.map((item) => (item.id === res.extractedCity.id ? res.extractedCity : item))
+          : [res.extractedCity, ...prev]
+      );
+      return res.extractedCity;
+    },
+    [extractedCities, repo]
+  );
+
+  const deleteExtractedCity = useCallback(
+    async (id) => {
+      await repo.deleteExtractedCity(id);
+      setExtractedCities((prev) => prev.filter((item) => item.id !== id));
+      showToast('Cidade removida do controle.', 'success');
+      return id;
+    },
+    [repo, showToast]
+  );
+
+  const bulkDeleteExtractedCities = useCallback(
+    async (ids = []) => {
+      if (!Array.isArray(ids) || ids.length === 0) return [];
+      const idSet = new Set(ids);
+      await repo.bulkDeleteExtractedCities(ids);
+      setExtractedCities((prev) => prev.filter((item) => !idSet.has(item.id)));
+      showToast(
+        `${ids.length} ${ids.length === 1 ? 'cidade removida' : 'cidades removidas'}.`,
+        'success'
+      );
+      return ids;
+    },
+    [repo, showToast]
+  );
+
   const value = useMemo(
     () => ({
       storageMode,
@@ -936,6 +1059,8 @@ export function CrmProvider({
       meta,
       messageTemplates,
       templatesSchemaMissing,
+      extractedCities,
+      extractedCitiesSchemaMissing,
       finance,
       financeSubTab,
       setFinanceSubTab,
@@ -1007,6 +1132,10 @@ export function CrmProvider({
       toggleTemplateFavorite,
       importMessageTemplates,
       loadStarterTemplates,
+      saveExtractedCity,
+      recordExtractedCityFromImport,
+      deleteExtractedCity,
+      bulkDeleteExtractedCities,
       isConflictError: (err) => err instanceof ConflictError || err?.code === 'CONFLICT',
     }),
     [
@@ -1021,6 +1150,8 @@ export function CrmProvider({
       meta,
       messageTemplates,
       templatesSchemaMissing,
+      extractedCities,
+      extractedCitiesSchemaMissing,
       finance,
       financeSubTab,
       openFinanceTab,
@@ -1088,6 +1219,10 @@ export function CrmProvider({
       toggleTemplateFavorite,
       importMessageTemplates,
       loadStarterTemplates,
+      saveExtractedCity,
+      recordExtractedCityFromImport,
+      deleteExtractedCity,
+      bulkDeleteExtractedCities,
     ]
   );
 

@@ -351,6 +351,38 @@ function messageTemplateToRow(t) {
   };
 }
 
+function rowToExtractedCity(row) {
+  return {
+    id: row.id,
+    niche: row.niche || '',
+    city: row.city || '',
+    state: row.state || '',
+    status: row.status || 'extracted',
+    extractedAt: row.extracted_at || '',
+    leadsCount: Number(row.leads_count) || 0,
+    source: row.source || '',
+    notes: row.notes || '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function extractedCityToRow(item) {
+  return {
+    id: item.id,
+    niche: item.niche || '',
+    city: item.city || '',
+    state: item.state || '',
+    status: item.status || 'extracted',
+    extracted_at: item.extractedAt || '',
+    leads_count: Math.max(0, Math.round(Number(item.leadsCount) || 0)),
+    source: item.source || '',
+    notes: item.notes || '',
+    created_at: item.createdAt,
+    updated_at: item.updatedAt,
+  };
+}
+
 function isMissingTableError(error) {
   if (!error) return false;
   const code = String(error.code || '');
@@ -498,6 +530,7 @@ export const supabaseRepository = {
       expensesRes,
       recurrencesRes,
       templatesRes,
+      citiesRes,
     ] = await Promise.all([
       client.from('crm_contacts').select('*').order('updated_at', { ascending: false }),
       client.from('crm_events').select('*').order('created_at', { ascending: false }),
@@ -515,6 +548,10 @@ export const supabaseRepository = {
         .order('is_favorite', { ascending: false })
         .order('sort_order', { ascending: true })
         .order('title', { ascending: true }),
+      client
+        .from('crm_extracted_cities')
+        .select('*')
+        .order('updated_at', { ascending: false }),
     ]);
 
     if (contactsRes.error) throw new Error(contactsRes.error.message);
@@ -545,6 +582,11 @@ export const supabaseRepository = {
       throw new Error(templatesRes.error.message);
     }
 
+    const extractedCitiesSchemaMissing = isMissingTableError(citiesRes.error);
+    if (citiesRes.error && !extractedCitiesSchemaMissing) {
+      throw new Error(citiesRes.error.message);
+    }
+
     return {
       contacts: (contactsRes.data || []).map(rowToContact),
       events: (eventsRes.data || []).map(rowToEvent),
@@ -558,6 +600,10 @@ export const supabaseRepository = {
         ? []
         : (templatesRes.data || []).map(rowToMessageTemplate),
       templatesSchemaMissing,
+      extractedCities: extractedCitiesSchemaMissing
+        ? []
+        : (citiesRes.data || []).map(rowToExtractedCity),
+      extractedCitiesSchemaMissing,
       finance: financeSchemaMissing
         ? {
             products: [],
@@ -1077,6 +1123,15 @@ export const supabaseRepository = {
       }
     }
 
+    if (Array.isArray(validatedData.extractedCities) && validatedData.extractedCities.length > 0) {
+      const { error: cityErr } = await client
+        .from('crm_extracted_cities')
+        .upsert(validatedData.extractedCities.map(extractedCityToRow));
+      if (cityErr && !isMissingTableError(cityErr)) {
+        throw new Error(cityErr.message);
+      }
+    }
+
     broadcastRemoteChange({ type: 'database_restored' });
     return this.loadAll();
   },
@@ -1313,5 +1368,40 @@ export const supabaseRepository = {
 
     broadcastRemoteChange({ type: 'templates_updated' });
     return { createdCount: toCreate.length, updatedCount: toUpdate.length, replaceAll };
+  },
+
+  // --- Cidades Extraídas ---
+
+  async saveExtractedCity(record) {
+    const client = requireClient();
+    const { error } = await client
+      .from('crm_extracted_cities')
+      .upsert(extractedCityToRow(record));
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'extracted_cities_updated' });
+    return { extractedCity: record };
+  },
+
+  async deleteExtractedCity(id) {
+    const client = requireClient();
+    const { error } = await client
+      .from('crm_extracted_cities')
+      .delete()
+      .eq('id', id);
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'extracted_cities_updated' });
+    return { id };
+  },
+
+  async bulkDeleteExtractedCities(ids = []) {
+    if (!Array.isArray(ids) || ids.length === 0) return { deletedIds: [] };
+    const client = requireClient();
+    const { error } = await client
+      .from('crm_extracted_cities')
+      .delete()
+      .in('id', ids);
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'extracted_cities_updated' });
+    return { deletedIds: ids };
   },
 };

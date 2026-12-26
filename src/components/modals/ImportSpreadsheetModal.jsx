@@ -1,7 +1,21 @@
 import { useMemo, useRef, useState } from 'react';
 import readXlsxFile from 'read-excel-file/browser';
-import { AlertCircle, CheckCircle2, FileSpreadsheet, Upload } from 'lucide-react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  FileSpreadsheet,
+  Upload,
+} from 'lucide-react';
 import { SUGGESTED_NICHES, SUGGESTED_ORIGINS, WALLETS } from '../../domain/constants.js';
+import { formatLocalDateShort } from '../../domain/dates.js';
+import {
+  BRAZILIAN_STATES,
+  EXTRACTED_CITY_STATUS,
+  EXTRACTED_CITY_STATUS_LABELS,
+  findMatchingExtractedCity,
+  formatCityWithState,
+} from '../../domain/extractedCities.js';
 import {
   autoDetectColumnMapping,
   IMPORT_FIELDS,
@@ -15,7 +29,13 @@ import { ComboInput } from '../ui/ComboInput.jsx';
 import { ModalDialog } from '../ui/Dialog.jsx';
 
 export function ImportSpreadsheetModal({ open, onOpenChange }) {
-  const { contacts, importSpreadsheetContacts } = useCrm();
+  const {
+    contacts,
+    extractedCities,
+    extractedCitiesSchemaMissing,
+    importSpreadsheetContacts,
+    recordExtractedCityFromImport,
+  } = useCrm();
   const [fileName, setFileName] = useState('');
   const [headers, setHeaders] = useState([]);
   const [rows, setRows] = useState([]);
@@ -23,6 +43,9 @@ export function ImportSpreadsheetModal({ open, onOpenChange }) {
   const [defaultNiche, setDefaultNiche] = useState('');
   const [defaultOrigin, setDefaultOrigin] = useState('');
   const [targetWallet, setTargetWallet] = useState(WALLETS.TRIAGE);
+  const [extractCity, setExtractCity] = useState('');
+  const [extractState, setExtractState] = useState('');
+  const [registerCity, setRegisterCity] = useState(true);
   const [parseError, setParseError] = useState('');
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef(null);
@@ -43,6 +66,9 @@ export function ImportSpreadsheetModal({ open, onOpenChange }) {
     setDefaultNiche('');
     setDefaultOrigin('');
     setTargetWallet(WALLETS.TRIAGE);
+    setExtractCity('');
+    setExtractState('');
+    setRegisterCity(true);
     setParseError('');
   };
 
@@ -109,12 +135,58 @@ export function ImportSpreadsheetModal({ open, onOpenChange }) {
 
   const hasNameMapped = mapping.businessName >= 0 || mapping.contactName >= 0;
 
+  const effectiveNiche = useMemo(() => {
+    const cleanDefault = defaultNiche.trim();
+    if (cleanDefault) return cleanDefault;
+    const items = preview?.toImport || [];
+    if (items.length === 0) return '';
+    const freq = new Map();
+    for (const item of items) {
+      const niche = String(item.niche || '').trim();
+      if (!niche) continue;
+      freq.set(niche, (freq.get(niche) || 0) + 1);
+    }
+    let best = '';
+    let bestCount = 0;
+    for (const [niche, count] of freq.entries()) {
+      if (count > bestCount) {
+        best = niche;
+        bestCount = count;
+      }
+    }
+    return best;
+  }, [defaultNiche, preview]);
+
+  const cityMatch = useMemo(() => {
+    if (!extractCity.trim() || !effectiveNiche) return null;
+    return findMatchingExtractedCity(extractedCities, {
+      niche: effectiveNiche,
+      city: extractCity,
+      state: extractState,
+    });
+  }, [extractedCities, effectiveNiche, extractCity, extractState]);
+
   const handleConfirmImport = async () => {
     if (!preview || preview.toImport.length === 0 || importing) return;
     setImporting(true);
     setParseError('');
     try {
       await importSpreadsheetContacts(preview.toImport, targetWallet);
+      if (
+        registerCity &&
+        extractCity.trim() &&
+        effectiveNiche &&
+        !extractedCitiesSchemaMissing
+      ) {
+        await recordExtractedCityFromImport({
+          niche: effectiveNiche,
+          city: extractCity.trim(),
+          state: extractState,
+          leadsCount: preview.toImport.length,
+          source: defaultOrigin.trim(),
+          fileName,
+        });
+      }
       resetState();
       onOpenChange(false);
     } catch (err) {
@@ -279,6 +351,93 @@ export function ImportSpreadsheetModal({ open, onOpenChange }) {
                   <option value={WALLETS.PROSPECTION}>Direto em Prospecção (A abordar)</option>
                 </select>
               </div>
+            </div>
+
+            {/* Controle opcional de cidade extraída */}
+            <div className="rounded-[6px] border border-brand-stone bg-brand-ivory/45 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[12px] font-semibold text-brand-black">
+                  Controle de cidade extraída (opcional)
+                </span>
+                <label className="inline-flex items-center gap-1.5 text-[12px] text-brand-graphite cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={registerCity}
+                    onChange={(e) => setRegisterCity(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-brand-black"
+                  />
+                  <span>Marcar cidade como extraída para este nicho</span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_110px] gap-2.5">
+                <div>
+                  <label
+                    htmlFor="import-extract-city"
+                    className="block text-[11px] font-medium text-brand-graphite"
+                  >
+                    Cidade da extração
+                  </label>
+                  <input
+                    id="import-extract-city"
+                    type="text"
+                    value={extractCity}
+                    onChange={(e) => setExtractCity(e.target.value)}
+                    placeholder="Ex.: Bauru"
+                    className="mt-1 h-9 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[13px] text-brand-black focus:border-brand-black focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="import-extract-state"
+                    className="block text-[11px] font-medium text-brand-graphite"
+                  >
+                    UF
+                  </label>
+                  <select
+                    id="import-extract-state"
+                    value={extractState}
+                    onChange={(e) => setExtractState(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-[6px] border border-brand-stone bg-brand-white px-2.5 text-[13px] text-brand-black focus:border-brand-black focus:outline-none"
+                  >
+                    <option value="">Sem UF</option>
+                    {BRAZILIAN_STATES.map((uf) => (
+                      <option key={uf} value={uf}>
+                        {uf}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {extractCity.trim() && !effectiveNiche ? (
+                <p className="text-[12px] text-brand-muted text-pretty">
+                  Informe um Nicho padrão acima ou mapeie a coluna Nicho para registrar esta cidade.
+                </p>
+              ) : null}
+
+              {cityMatch?.status === EXTRACTED_CITY_STATUS.EXTRACTED ? (
+                <div className="flex items-start gap-2 rounded-[6px] border border-[#E5C992] bg-[#FDF6E7] px-3 py-2 text-[12px] text-[#7A5412]">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+                  <span className="text-pretty">
+                    Atenção: <strong>{cityMatch.niche}</strong> em{' '}
+                    <strong>{formatCityWithState(cityMatch.city, cityMatch.state)}</strong> já foi
+                    extraída
+                    {cityMatch.extractedAt
+                      ? ` em ${formatLocalDateShort(cityMatch.extractedAt, true)}`
+                      : ''}
+                    {cityMatch.leadsCount > 0 ? ` (${cityMatch.leadsCount} leads)` : ''}. Os leads
+                    duplicados da planilha serão ignorados automaticamente.
+                  </span>
+                </div>
+              ) : cityMatch ? (
+                <p className="text-[12px] text-[#1D4F91] text-pretty">
+                  Esta cidade está como{' '}
+                  <strong>{EXTRACTED_CITY_STATUS_LABELS[cityMatch.status]}</strong> na sua fila e
+                  será marcada como Extraída após importar.
+                </p>
+              ) : null}
             </div>
 
             {/* Resumo da validação */}

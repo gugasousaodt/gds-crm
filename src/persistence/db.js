@@ -1,7 +1,7 @@
 import { DEFAULT_STAGES, WALLETS } from '../domain/constants.js';
 
 export const DB_NAME = 'gds_crm_db';
-export const DB_VERSION = 4;
+export const DB_VERSION = 5;
 const SYNC_CHANNEL_NAME = 'gds_crm_sync';
 export const FINANCE_STORES = [
   'products',
@@ -104,6 +104,9 @@ export function openDatabase(dbName = DB_NAME) {
       if (!db.objectStoreNames.contains('messageTemplates')) {
         db.createObjectStore('messageTemplates', { keyPath: 'id' });
       }
+      if (!db.objectStoreNames.contains('extractedCities')) {
+        db.createObjectStore('extractedCities', { keyPath: 'id' });
+      }
     };
 
     request.onsuccess = () => resolve(request.result);
@@ -166,13 +169,21 @@ function maybeAddCustomStage(customStagesObj, group, stage) {
 
 export async function readAllState(dbName = DB_NAME) {
   const db = await openDatabase(dbName);
-  const storeNames = ['contacts', 'events', 'settings', 'messageTemplates', ...FINANCE_STORES];
+  const storeNames = [
+    'contacts',
+    'events',
+    'settings',
+    'messageTemplates',
+    'extractedCities',
+    ...FINANCE_STORES,
+  ];
   const tx = db.transaction(storeNames, 'readonly');
   const [
     contacts,
     events,
     settingsRows,
     messageTemplates,
+    extractedCities,
     products,
     productPrices,
     monthlyGoals,
@@ -198,6 +209,8 @@ export async function readAllState(dbName = DB_NAME) {
     meta,
     messageTemplates: messageTemplates || [],
     templatesSchemaMissing: false,
+    extractedCities: extractedCities || [],
+    extractedCitiesSchemaMissing: false,
     finance: {
       products: products || [],
       productPrices: productPrices || [],
@@ -863,14 +876,65 @@ export async function importMessageTemplatesLocal(
   });
 }
 
+export async function saveExtractedCityLocal(record, dbName = DB_NAME) {
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['extractedCities'], 'readwrite');
+    tx.objectStore('extractedCities').put(record);
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'extracted_cities_updated' });
+      resolve({ extractedCity: record });
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao salvar cidade extraída localmente.'));
+  });
+}
+
+export async function deleteExtractedCityLocal(id, dbName = DB_NAME) {
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['extractedCities'], 'readwrite');
+    tx.objectStore('extractedCities').delete(id);
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'extracted_cities_updated' });
+      resolve({ id });
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao excluir cidade extraída localmente.'));
+  });
+}
+
+export async function bulkDeleteExtractedCitiesLocal(ids = [], dbName = DB_NAME) {
+  if (!Array.isArray(ids) || ids.length === 0) return { deletedIds: [] };
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['extractedCities'], 'readwrite');
+    const store = tx.objectStore('extractedCities');
+    for (const id of ids) {
+      store.delete(id);
+    }
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'extracted_cities_updated' });
+      resolve({ deletedIds: ids });
+    };
+    tx.onerror = () =>
+      reject(tx.error || new Error('Erro ao excluir cidades extraídas localmente.'));
+  });
+}
+
 export async function atomicRestoreDatabase(
-  { contacts, events, customStages, preferences, finance, messageTemplates },
+  { contacts, events, customStages, preferences, finance, messageTemplates, extractedCities },
   nowIso = new Date().toISOString(),
   dbName = DB_NAME
 ) {
   const db = await openDatabase(dbName);
   return new Promise((resolve, reject) => {
-    const storeNames = ['contacts', 'events', 'settings', 'messageTemplates', ...FINANCE_STORES];
+    const storeNames = [
+      'contacts',
+      'events',
+      'settings',
+      'messageTemplates',
+      'extractedCities',
+      ...FINANCE_STORES,
+    ];
     const tx = db.transaction(storeNames, 'readwrite');
     const contactsStore = tx.objectStore('contacts');
     const eventsStore = tx.objectStore('events');
@@ -893,6 +957,14 @@ export async function atomicRestoreDatabase(
         tplStore.clear();
         for (const tpl of messageTemplates) {
           tplStore.put(tpl);
+        }
+      }
+
+      if (Array.isArray(extractedCities)) {
+        const cityStore = tx.objectStore('extractedCities');
+        cityStore.clear();
+        for (const item of extractedCities) {
+          cityStore.put(item);
         }
       }
 
