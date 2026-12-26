@@ -9,6 +9,7 @@ import {
   Clock,
   Plus,
   Target,
+  X,
 } from 'lucide-react';
 import { EVENT_LABELS, WALLETS } from '../domain/constants.js';
 import {
@@ -20,6 +21,7 @@ import {
 import {
   describeDueDate,
   formatLocalDateLong,
+  formatLocalDateShort,
   getLocalDateString,
   isValidLocalDate,
 } from '../domain/dates.js';
@@ -156,6 +158,9 @@ export function TodayView() {
   const [dailyGoalDraft, setDailyGoalDraft] = useState('');
   const [weeklyGoalDraft, setWeeklyGoalDraft] = useState('');
   const [startDateDraft, setStartDateDraft] = useState('');
+  const [pausesDraft, setPausesDraft] = useState([]);
+  const [pauseStartDraft, setPauseStartDraft] = useState('');
+  const [pauseEndDraft, setPauseEndDraft] = useState('');
   const [savingGoal, setSavingGoal] = useState(false);
   const [completingContact, setCompletingContact] = useState(null);
   const [reschedulingContact, setReschedulingContact] = useState(null);
@@ -237,7 +242,11 @@ export function TodayView() {
     [contacts, events, approachPlan, todayYmd, dailyApproachGoal]
   );
 
-  const effectiveDailyGoal = challenge.active ? challenge.todayGoal : dailyApproachGoal;
+  const effectiveDailyGoal = challenge.active
+    ? challenge.todayPaused
+      ? 0
+      : challenge.todayGoal
+    : dailyApproachGoal;
 
   const approachGoalProgress = useMemo(
     () =>
@@ -253,12 +262,35 @@ export function TodayView() {
     if (approachPlan) {
       setDailyGoalDraft(String(approachPlan.baseGoal));
       setStartDateDraft(approachPlan.startDate);
+      setPausesDraft(Array.isArray(approachPlan.pauses) ? approachPlan.pauses : []);
     } else {
       setDailyGoalDraft(dailyApproachGoal > 0 ? String(dailyApproachGoal) : '');
       setStartDateDraft('');
+      setPausesDraft([]);
     }
+    setPauseStartDraft('');
+    setPauseEndDraft('');
     setWeeklyGoalDraft(weeklyApproachGoal > 0 ? String(weeklyApproachGoal) : '');
     setGoalModalOpen(true);
+  };
+
+  const handleAddPause = () => {
+    if (!isValidLocalDate(pauseStartDraft) || !isValidLocalDate(pauseEndDraft)) return;
+    const [start, end] =
+      pauseStartDraft <= pauseEndDraft
+        ? [pauseStartDraft, pauseEndDraft]
+        : [pauseEndDraft, pauseStartDraft];
+    setPausesDraft((prev) =>
+      [...prev, { start, end }].sort((a, b) =>
+        a.start === b.start ? a.end.localeCompare(b.end) : a.start.localeCompare(b.start)
+      )
+    );
+    setPauseStartDraft('');
+    setPauseEndDraft('');
+  };
+
+  const handleRemovePause = (index) => {
+    setPausesDraft((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const handleSaveApproachGoals = async (e) => {
@@ -272,12 +304,24 @@ export function TodayView() {
         const nextStartDate = isValidLocalDate(startDateDraft)
           ? startDateDraft
           : approachPlan.startDate;
+        let nextPauses = [...pausesDraft];
+        if (isValidLocalDate(pauseStartDraft) && isValidLocalDate(pauseEndDraft)) {
+          const [start, end] =
+            pauseStartDraft <= pauseEndDraft
+              ? [pauseStartDraft, pauseEndDraft]
+              : [pauseEndDraft, pauseStartDraft];
+          nextPauses.push({ start, end });
+        }
+        nextPauses.sort((a, b) =>
+          a.start === b.start ? a.end.localeCompare(b.end) : a.start.localeCompare(b.start)
+        );
         await updatePreferences(
           {
             approachGoalPlan: {
               ...approachPlan,
               baseGoal: nextBase,
               startDate: nextStartDate,
+              pauses: nextPauses,
             },
             weeklyApproachGoal: nextWeekly,
           },
@@ -909,9 +953,88 @@ export function TodayView() {
                 />
               </div>
               <p className="text-[12px] text-brand-muted text-pretty">
-                Meta de hoje: {challenge.todayGoal}. Sobe {approachPlan.step} a cada{' '}
-                {approachPlan.roundDays} dias perfeitos, até {approachPlan.maxGoal}.
+                {challenge.todayPaused && challenge.activePause
+                  ? `Em pausa até ${formatLocalDateShort(challenge.activePause.end, false)}. Meta na retomada: ${challenge.todayGoal}.`
+                  : `Meta de hoje: ${challenge.todayGoal}. Sobe ${approachPlan.step} a cada ${approachPlan.roundDays} dias perfeitos, até ${approachPlan.maxGoal}.`}
               </p>
+
+              <div className="space-y-2.5 border-t border-brand-stone/70 pt-3">
+                <div>
+                  <p className="text-[12px] font-medium text-brand-graphite">
+                    Pausas (não contam na meta)
+                  </p>
+                  <p className="text-[11px] text-brand-muted text-pretty">
+                    Dias de pausa não contam como falha, não quebram a sequência e congelam a rodada.
+                  </p>
+                </div>
+
+                {pausesDraft.length > 0 ? (
+                  <ul className="space-y-1.5">
+                    {pausesDraft.map((pause, idx) => (
+                      <li
+                        key={`${pause.start}-${pause.end}-${idx}`}
+                        className="flex items-center justify-between gap-2 rounded-[6px] border border-brand-stone bg-brand-ivory/50 px-2.5 py-1.5 text-[12px] text-brand-black tabular-nums"
+                      >
+                        <span>
+                          {formatLocalDateShort(pause.start, true)} a{' '}
+                          {formatLocalDateShort(pause.end, true)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePause(idx)}
+                          aria-label={`Remover pausa de ${formatLocalDateShort(pause.start, true)} a ${formatLocalDateShort(pause.end, true)}`}
+                          className="rounded p-1 text-brand-muted hover:bg-brand-stone/40 hover:text-brand-black cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" strokeWidth={2} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label
+                      htmlFor="goal-pause-start"
+                      className="block text-[11px] font-medium text-brand-graphite mb-1"
+                    >
+                      Início
+                    </label>
+                    <input
+                      id="goal-pause-start"
+                      type="date"
+                      value={pauseStartDraft}
+                      onChange={(e) => setPauseStartDraft(e.target.value)}
+                      className="h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] tabular-nums text-brand-black focus:border-brand-accent focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="goal-pause-end"
+                      className="block text-[11px] font-medium text-brand-graphite mb-1"
+                    >
+                      Fim
+                    </label>
+                    <input
+                      id="goal-pause-end"
+                      type="date"
+                      value={pauseEndDraft}
+                      onChange={(e) => setPauseEndDraft(e.target.value)}
+                      className="h-10 w-full rounded-[6px] border border-brand-stone bg-brand-white px-3 text-[14px] tabular-nums text-brand-black focus:border-brand-accent focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleAddPause}
+                  disabled={!isValidLocalDate(pauseStartDraft) || !isValidLocalDate(pauseEndDraft)}
+                >
+                  Adicionar pausa
+                </Button>
+              </div>
             </div>
           ) : (
             <p className="text-[12px] text-brand-muted text-pretty">

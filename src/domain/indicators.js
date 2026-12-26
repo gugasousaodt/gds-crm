@@ -475,6 +475,8 @@ const DEFAULT_CHALLENGE_PLAN = {
   roundDays: 7,
 };
 
+const MAX_PLAN_PAUSES = 50;
+
 function toPositiveInt(value, fallback) {
   const num = Math.round(Number(value));
   return Number.isFinite(num) && num >= 1 ? num : fallback;
@@ -486,6 +488,44 @@ function computeHeatLevel(count, ratio) {
   if (ratio < 1) return 2;
   if (ratio < 1.5) return 3;
   return 4;
+}
+
+function normalizePlanPauses(rawPauses) {
+  if (!Array.isArray(rawPauses)) return [];
+  const valid = [];
+  for (const item of rawPauses) {
+    if (!item || typeof item !== 'object') continue;
+    const rawStart = typeof item.start === 'string' ? item.start.trim() : '';
+    const rawEnd = typeof item.end === 'string' ? item.end.trim() : '';
+    if (!isValidLocalDate(rawStart) || !isValidLocalDate(rawEnd)) continue;
+    if (rawStart <= rawEnd) {
+      valid.push({ start: rawStart, end: rawEnd });
+    } else {
+      valid.push({ start: rawEnd, end: rawStart });
+    }
+  }
+  valid.sort((a, b) => (a.start === b.start ? a.end.localeCompare(b.end) : a.start.localeCompare(b.start)));
+  return valid.slice(0, MAX_PLAN_PAUSES);
+}
+
+/**
+ * Retorna o período de pausa que cobre a data informada, ou null.
+ */
+export function getPauseForDate(plan, ymd) {
+  if (!plan || !Array.isArray(plan.pauses) || !ymd) return null;
+  for (const pause of plan.pauses) {
+    if (pause && ymd >= pause.start && ymd <= pause.end) {
+      return pause;
+    }
+  }
+  return null;
+}
+
+/**
+ * Informa se uma data está dentro de algum período de pausa do desafio.
+ */
+export function isDatePaused(plan, ymd) {
+  return Boolean(getPauseForDate(plan, ymd));
 }
 
 /**
@@ -506,6 +546,7 @@ export function normalizeApproachGoalPlan(raw) {
     DEFAULT_CHALLENGE_PLAN.demoteAfterFailures
   );
   const roundDays = toPositiveInt(raw.roundDays, DEFAULT_CHALLENGE_PLAN.roundDays);
+  const pauses = normalizePlanPauses(raw.pauses);
 
   return {
     startDate,
@@ -514,6 +555,7 @@ export function normalizeApproachGoalPlan(raw) {
     maxGoal,
     demoteAfterFailures,
     roundDays,
+    pauses,
   };
 }
 
@@ -552,93 +594,122 @@ export function computeApproachChallenge(
 
   const goalByDate = {};
   const rounds = [];
+  const pausedDates = new Set();
+  const roundStartDates = new Set();
   let currentRound = null;
   let todayGoal = 0;
   let currentStreak = 0;
   let bestStreak = 0;
+  let activePause = null;
+  let todayPaused = false;
+  let resumeDate = null;
 
   if (plan) {
+    activePause = getPauseForDate(plan, todayYmd);
+    todayPaused = Boolean(activePause);
+    resumeDate = activePause ? addLocalDays(activePause.end, 1) : null;
+
     if (plan.startDate > todayYmd) {
       todayGoal = plan.baseGoal;
     } else {
       let roundIndex = 1;
-      let roundStart = plan.startDate;
       let currentGoal = plan.baseGoal;
+      let roundStart = null;
+      let roundDates = [];
+      let metDays = 0;
+      let failedDays = 0;
 
-      while (roundStart <= todayYmd) {
-        const roundEnd = addLocalDays(roundStart, plan.roundDays - 1);
-        let metDays = 0;
-        let failedDays = 0;
-
-        for (let offset = 0; offset < plan.roundDays; offset += 1) {
-          const d = addLocalDays(roundStart, offset);
-          if (d > todayYmd) break;
-          goalByDate[d] = currentGoal;
-          const count = countMap.get(d) || 0;
-          if (d < todayYmd) {
-            if (count >= currentGoal) metDays += 1;
-            else failedDays += 1;
-          } else if (count >= currentGoal) {
-            metDays += 1;
-          }
+      for (let d = plan.startDate; d <= todayYmd; d = addLocalDays(d, 1)) {
+        if (isDatePaused(plan, d)) {
+          pausedDates.add(d);
+          continue;
         }
 
-        const isCompleted = roundEnd < todayYmd;
-        let outcome = 'in-progress';
-        let nextGoal = currentGoal;
+        if (roundStart === null) {
+          roundStart = d;
+          roundStartDates.add(d);
+        }
+        roundDates.push(d);
+        goalByDate[d] = currentGoal;
 
-        if (isCompleted) {
+        const count = countMap.get(d) || 0;
+        if (d < todayYmd) {
+          if (count >= currentGoal) metDays += 1;
+          else failedDays += 1;
+        } else if (count >= currentGoal) {
+          metDays += 1;
+        }
+
+        if (roundDates.length === plan.roundDays && d < todayYmd) {
+          let outcome = 'repeat';
+          let nextGoal = currentGoal;
           if (metDays === plan.roundDays) {
             outcome = 'up';
             nextGoal = Math.min(currentGoal + plan.step, plan.maxGoal);
           } else if (failedDays >= plan.demoteAfterFailures) {
             outcome = 'down';
             nextGoal = Math.max(currentGoal - plan.step, plan.baseGoal);
-          } else {
-            outcome = 'repeat';
-            nextGoal = currentGoal;
           }
-        }
 
-        const roundEntry = {
+          rounds.push({
+            index: roundIndex,
+            start: roundStart,
+            end: d,
+            goal: currentGoal,
+            metDays,
+            failedDays,
+            outcome,
+          });
+
+          currentGoal = nextGoal;
+          roundIndex += 1;
+          roundStart = null;
+          roundDates = [];
+          metDays = 0;
+          failedDays = 0;
+        }
+      }
+
+      if (roundStart !== null) {
+        const projectedDates = [...roundDates];
+        let cursor = roundDates[roundDates.length - 1];
+        while (projectedDates.length < plan.roundDays) {
+          cursor = addLocalDays(cursor, 1);
+          if (isDatePaused(plan, cursor)) continue;
+          projectedDates.push(cursor);
+        }
+        const roundEnd = projectedDates[projectedDates.length - 1];
+
+        rounds.push({
           index: roundIndex,
           start: roundStart,
           end: roundEnd,
           goal: currentGoal,
           metDays,
           failedDays,
-          outcome,
+          outcome: 'in-progress',
+        });
+
+        currentRound = {
+          index: roundIndex,
+          start: roundStart,
+          end: roundEnd,
+          dates: projectedDates,
+          dayInRound: roundDates.length,
+          goal: currentGoal,
+          metDays,
+          failedDays,
         };
-        rounds.push(roundEntry);
-
-        if (!isCompleted) {
-          currentRound = {
-            index: roundIndex,
-            start: roundStart,
-            end: roundEnd,
-            dayInRound: (diffLocalDays(roundStart, todayYmd) ?? 0) + 1,
-            goal: currentGoal,
-            metDays,
-            failedDays,
-          };
-          todayGoal = currentGoal;
-          break;
-        }
-
-        roundStart = addLocalDays(roundEnd, 1);
-        roundIndex += 1;
-        currentGoal = nextGoal;
       }
 
-      if (!currentRound) {
-        todayGoal = currentGoal;
-      }
+      todayGoal = currentGoal;
 
-      // Melhor sequência desde startDate
+      // Melhor sequência desde startDate (pausas não incrementam nem zeram)
       let run = 0;
       const totalDays = (diffLocalDays(plan.startDate, todayYmd) ?? -1) + 1;
       for (let i = 0; i < totalDays; i += 1) {
         const d = addLocalDays(plan.startDate, i);
+        if (pausedDates.has(d)) continue;
         const goal = goalByDate[d] ?? plan.baseGoal;
         const count = countMap.get(d) || 0;
         if (count >= goal) {
@@ -649,14 +720,18 @@ export function computeApproachChallenge(
         }
       }
 
-      // Sequência atual terminando hoje (se batido) ou ontem
+      // Sequência atual terminando hoje (se batido e não pausado) ou ontem
       const todayCountCheck = countMap.get(todayYmd) || 0;
       let cursor =
-        todayCountCheck >= (goalByDate[todayYmd] ?? todayGoal)
+        !todayPaused && todayCountCheck >= (goalByDate[todayYmd] ?? todayGoal)
           ? todayYmd
           : addLocalDays(todayYmd, -1);
 
       while (cursor >= plan.startDate) {
+        if (pausedDates.has(cursor) || isDatePaused(plan, cursor)) {
+          cursor = addLocalDays(cursor, -1);
+          continue;
+        }
         const goal = goalByDate[cursor] ?? plan.baseGoal;
         const count = countMap.get(cursor) || 0;
         if (count >= goal) {
@@ -670,8 +745,8 @@ export function computeApproachChallenge(
   }
 
   const todayCount = countMap.get(todayYmd) || 0;
-  const todayRemaining = plan ? Math.max(todayGoal - todayCount, 0) : 0;
-  const todayMet = plan ? todayCount >= todayGoal : false;
+  const todayRemaining = plan && !todayPaused ? Math.max(todayGoal - todayCount, 0) : 0;
+  const todayMet = plan && !todayPaused ? todayCount >= todayGoal : false;
   const activeGoalForNext = currentRound ? currentRound.goal : todayGoal;
   const nextGoalIfPerfect = plan
     ? Math.min(activeGoalForNext + plan.step, plan.maxGoal)
@@ -718,6 +793,22 @@ export function computeApproachChallenge(
         continue;
       }
 
+      if (pausedDates.has(date) || isDatePaused(plan, date)) {
+        const refGoal = plan.baseGoal;
+        const ratio = refGoal > 0 ? count / refGoal : 0;
+        days.push({
+          date,
+          count,
+          goal: null,
+          ratio,
+          level: computeHeatLevel(count, ratio),
+          status: 'paused',
+          streakBreak: false,
+          roundStart: false,
+        });
+        continue;
+      }
+
       const goal = goalByDate[date] ?? plan.baseGoal;
       const ratio = goal > 0 ? count / goal : 0;
       const met = count >= goal;
@@ -730,15 +821,17 @@ export function computeApproachChallenge(
           ? 'met'
           : 'missed';
 
-      const prevDate = addLocalDays(date, -1);
+      let prevDate = addLocalDays(date, -1);
+      while (prevDate >= plan.startDate && (pausedDates.has(prevDate) || isDatePaused(plan, prevDate))) {
+        prevDate = addLocalDays(prevDate, -1);
+      }
       const prevGoal = goalByDate[prevDate];
       const prevMet =
         prevDate >= plan.startDate &&
         prevGoal !== undefined &&
         (countMap.get(prevDate) || 0) >= prevGoal;
       const streakBreak = status === 'missed' && prevMet;
-      const offsetFromStart = diffLocalDays(plan.startDate, date) ?? 0;
-      const roundStart = offsetFromStart >= 0 && offsetFromStart % plan.roundDays === 0;
+      const roundStart = roundStartDates.has(date);
 
       days.push({
         date,
@@ -762,6 +855,10 @@ export function computeApproachChallenge(
     todayCount,
     todayRemaining,
     todayMet,
+    todayPaused,
+    activePause,
+    resumeDate,
+    pausedDates: Array.from(pausedDates),
     currentStreak,
     bestStreak,
     currentRound,

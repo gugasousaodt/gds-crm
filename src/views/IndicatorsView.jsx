@@ -122,6 +122,7 @@ export function IndicatorsView() {
           maxGoal: 50,
           demoteAfterFailures: 4,
           roundDays: 7,
+          pauses: [],
         },
       },
       'Desafio de abordagens iniciado.'

@@ -12,7 +12,10 @@ function getSlotSizeClass(dailyGoal) {
 }
 
 function getRoundSummaryText(challenge) {
-  const { plan, currentRound, nextGoalIfPerfect, demoteGoal } = challenge;
+  const { plan, currentRound, nextGoalIfPerfect, demoteGoal, todayPaused, activePause } = challenge;
+  if (todayPaused && activePause) {
+    return `Em pausa até ${formatLocalDateShort(activePause.end, false)}.`;
+  }
   if (!plan || !currentRound) return '';
 
   const { goal, metDays, failedDays } = currentRound;
@@ -54,6 +57,9 @@ function formatRoundDayTooltip(ymd, cell, isToday) {
   }
   if (cell.status === 'met') {
     return `${weekday}, ${dateShort}: ${cell.count} de ${cell.goal} abordagens, meta batida`;
+  }
+  if (cell.status === 'paused') {
+    return `${weekday}, ${dateShort}: pausa (${cell.count} abordagens, não conta na meta)`;
   }
   if (cell.status === 'missed') {
     return `${weekday}, ${dateShort}: ${cell.count} de ${cell.goal} abordagens, meta não batida`;
@@ -100,10 +106,14 @@ export function TodayGoalVisual({
       }
     }
 
-    const { start } = challenge.currentRound;
+    const { start, dates } = challenge.currentRound;
     const total = challenge.plan.roundDays || 7;
-    return Array.from({ length: total }, (_, offset) => {
-      const ymd = addLocalDays(start, offset);
+    const roundDateList =
+      Array.isArray(dates) && dates.length > 0
+        ? dates
+        : Array.from({ length: total }, (_, offset) => addLocalDays(start, offset));
+
+    return roundDateList.map((ymd) => {
       const cell = cellMap.get(ymd) || null;
       const dateObj = parseLocalDate(ymd);
       const weekdayLabel = dateObj ? SHORT_WEEKDAYS_PT[dateObj.getDay()] : '';
@@ -119,6 +129,7 @@ export function TodayGoalVisual({
         status,
         level,
         isFuture: status === 'future',
+        isPaused: status === 'paused',
         isMet: status === 'met' || status === 'today-met',
         isMissed: status === 'missed',
         tooltip: formatRoundDayTooltip(ymd, cell, isToday),
@@ -307,7 +318,12 @@ export function TodayGoalVisual({
                       style={
                         day.isFuture
                           ? undefined
-                          : { backgroundColor: LEVEL_COLORS[day.level] || LEVEL_COLORS[0] }
+                          : day.isPaused
+                            ? {
+                                backgroundImage:
+                                  'repeating-linear-gradient(135deg, #EDE8DF 0 3px, #F7F3EC 3px 6px)',
+                              }
+                            : { backgroundColor: LEVEL_COLORS[day.level] || LEVEL_COLORS[0] }
                       }
                       className={[
                         'relative flex h-[24px] w-[24px] items-center justify-center rounded-[4px]',
@@ -355,8 +371,9 @@ export function TodayGoalVisual({
           ) : (
             <div className="space-y-1.5 text-[12px]">
               <p className="text-brand-muted text-pretty">
-                Desafio começa em {formatLocalDateShort(challenge.plan.startDate, false)} (
-                {challenge.plan.baseGoal}/dia).
+                {challenge.todayPaused && challenge.activePause
+                  ? `Em pausa até ${formatLocalDateShort(challenge.activePause.end, false)}.`
+                  : `Desafio começa em ${formatLocalDateShort(challenge.plan.startDate, false)} (${challenge.plan.baseGoal}/dia).`}
               </p>
               {onOpenFullHeatmap ? (
                 <button

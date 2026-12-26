@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Flame, Target } from 'lucide-react';
+import { Check, Flame, PauseCircle, Target } from 'lucide-react';
 import { Button } from '../ui/Button.jsx';
 import { formatLocalDateShort, getLocalDateString, parseLocalDate } from '../../domain/dates.js';
 
@@ -45,6 +45,9 @@ function formatCellTooltip(day) {
   }
   if (day.status === 'before-start') {
     return `${weekday}, ${dateShort}: ${day.count} ${approachWord} (antes do desafio)`;
+  }
+  if (day.status === 'paused') {
+    return `${weekday}, ${dateShort}: pausa (${day.count} ${approachWord}, não conta na meta)`;
   }
   if (day.status === 'today-met') {
     return `${weekday}, ${dateShort} (hoje): ${day.count} de ${day.goal} abordagens, meta batida`;
@@ -162,6 +165,9 @@ export function GoalHeatmap({ challenge, onSelectDate, onStartChallenge }) {
     todayGoal,
     todayRemaining,
     todayMet,
+    todayPaused,
+    activePause,
+    resumeDate,
   } = challenge;
   const resolvedTodayYmd = challengeTodayYmd || getLocalDateString();
   const roundMessage = active ? getRoundStatusMessage(challenge) : '';
@@ -193,23 +199,30 @@ export function GoalHeatmap({ challenge, onSelectDate, onStartChallenge }) {
                   Recorde: {bestStreak}
                 </span>
 
-                <span
-                  className={`inline-flex items-center gap-1 rounded-[5px] border px-2 py-1 font-semibold tabular-nums ${
-                    todayMet
-                      ? 'border-[#C5E3D1] bg-[#ECF6F0] text-[#237A4B]'
-                      : 'border-brand-stone bg-brand-white text-brand-black'
-                  }`}
-                >
-                  {todayMet ? (
-                    <Check className="h-3.5 w-3.5" strokeWidth={2.25} />
-                  ) : (
-                    <Target className="h-3.5 w-3.5 text-brand-muted" strokeWidth={1.75} />
-                  )}
-                  <span>
-                    Meta de hoje: {todayGoal}{' '}
-                    {todayMet ? '(batida)' : `(faltam ${todayRemaining})`}
+                {todayPaused && activePause ? (
+                  <span className="inline-flex items-center gap-1 rounded-[5px] border border-brand-stone bg-brand-ivory/70 px-2 py-1 font-semibold text-brand-graphite tabular-nums">
+                    <PauseCircle className="h-3.5 w-3.5 text-brand-muted" strokeWidth={1.75} />
+                    <span>Pausa até {formatLocalDateShort(activePause.end, false)}</span>
                   </span>
-                </span>
+                ) : (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-[5px] border px-2 py-1 font-semibold tabular-nums ${
+                      todayMet
+                        ? 'border-[#C5E3D1] bg-[#ECF6F0] text-[#237A4B]'
+                        : 'border-brand-stone bg-brand-white text-brand-black'
+                    }`}
+                  >
+                    {todayMet ? (
+                      <Check className="h-3.5 w-3.5" strokeWidth={2.25} />
+                    ) : (
+                      <Target className="h-3.5 w-3.5 text-brand-muted" strokeWidth={1.75} />
+                    )}
+                    <span>
+                      Meta de hoje: {todayGoal}{' '}
+                      {todayMet ? '(batida)' : `(faltam ${todayRemaining})`}
+                    </span>
+                  </span>
+                )}
               </div>
 
               {currentRound ? (
@@ -219,10 +232,24 @@ export function GoalHeatmap({ challenge, onSelectDate, onStartChallenge }) {
                     {plan.roundDays} · {currentRound.metDays} de {evaluatedDays}{' '}
                     {evaluatedDays === 1 ? 'dia avaliado batido' : 'dias avaliados batidos'}
                   </p>
-                  {roundMessage ? (
+                  {todayPaused && activePause && resumeDate ? (
+                    <p className="text-brand-muted text-pretty">
+                      Período de pausa de {formatLocalDateShort(activePause.start, false)} a{' '}
+                      {formatLocalDateShort(activePause.end, false)}: não conta na meta nem quebra
+                      a sequência. A contagem volta em {formatLocalDateShort(resumeDate, false)} com
+                      meta de {todayGoal}.
+                    </p>
+                  ) : roundMessage ? (
                     <p className="text-brand-muted text-pretty">{roundMessage}</p>
                   ) : null}
                 </div>
+              ) : todayPaused && activePause && resumeDate ? (
+                <p className="text-[12px] text-brand-muted text-pretty">
+                  Período de pausa de {formatLocalDateShort(activePause.start, false)} a{' '}
+                  {formatLocalDateShort(activePause.end, false)}: não conta na meta nem quebra a
+                  sequência. A contagem volta em {formatLocalDateShort(resumeDate, false)} com meta
+                  de {todayGoal}.
+                </p>
               ) : (
                 <p className="text-[12px] text-brand-muted text-pretty">
                   O desafio começa em {formatLocalDateShort(plan.startDate, false)} com meta de{' '}
@@ -297,9 +324,17 @@ export function GoalHeatmap({ challenge, onSelectDate, onStartChallenge }) {
                       day.status === 'today-pending' ||
                       day.date === resolvedTodayYmd;
                     const isMet = day.status === 'met' || day.status === 'today-met';
+                    const isPaused = day.status === 'paused';
                     const isBeforeStart = active && day.status === 'before-start';
                     const tooltip = formatCellTooltip(day);
-                    const bgColor = isFuture ? 'transparent' : LEVEL_COLORS[day.level] || LEVEL_COLORS[0];
+                    const cellStyle = isFuture
+                      ? { backgroundColor: 'transparent' }
+                      : isPaused
+                        ? {
+                            backgroundImage:
+                              'repeating-linear-gradient(135deg, #EDE8DF 0 3px, #F7F3EC 3px 6px)',
+                          }
+                        : { backgroundColor: LEVEL_COLORS[day.level] || LEVEL_COLORS[0] };
 
                     return (
                       <button
@@ -309,7 +344,7 @@ export function GoalHeatmap({ challenge, onSelectDate, onStartChallenge }) {
                         onClick={() => !isFuture && onSelectDate?.(day.date)}
                         title={tooltip}
                         aria-label={tooltip}
-                        style={{ backgroundColor: bgColor }}
+                        style={cellStyle}
                         className={[
                           'relative w-full min-w-[14px] aspect-square rounded-[3px] transition-transform flex items-center justify-center',
                           isFuture
@@ -381,6 +416,18 @@ export function GoalHeatmap({ challenge, onSelectDate, onStartChallenge }) {
               className="inline-block h-[6px] w-[6px] rounded-full bg-[#B42318]"
             />
             <span>quebra de sequência</span>
+          </span>
+
+          <span className="inline-flex items-center gap-1">
+            <span
+              aria-hidden="true"
+              style={{
+                backgroundImage:
+                  'repeating-linear-gradient(135deg, #EDE8DF 0 2px, #F7F3EC 2px 4px)',
+              }}
+              className="inline-block h-[10px] w-[10px] rounded-[2px] border border-brand-stone/60"
+            />
+            <span>pausa</span>
           </span>
         </div>
       </div>

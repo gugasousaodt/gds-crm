@@ -415,7 +415,23 @@ describe('Desafio progressivo de abordagens', () => {
       maxGoal: 50,
       demoteAfterFailures: 4,
       roundDays: 7,
+      pauses: [],
     });
+
+    expect(
+      normalizeApproachGoalPlan({
+        startDate: '2026-12-01',
+        pauses: [
+          { start: '2027-01-03', end: '2026-12-23' },
+          { start: '2026-13-01', end: '2026-12-10' },
+          { start: '2026-12-10', end: '2026-12-12' },
+          null,
+        ],
+      }).pauses
+    ).toEqual([
+      { start: '2026-12-10', end: '2026-12-12' },
+      { start: '2026-12-23', end: '2027-01-03' },
+    ]);
 
     expect(
       normalizeApproachGoalPlan({ startDate: '2026-12-01', baseGoal: 80, maxGoal: 50 })
@@ -568,5 +584,66 @@ describe('Desafio progressivo de abordagens', () => {
     expect(lastWeekDates).toContain(todayYmd);
     const futureDay = res.weeks[res.weeks.length - 1].days.find((d) => d.date > todayYmd);
     expect(futureDay.status).toBe('future');
+  });
+
+  it('congela rodada e preserva sequência durante período de pausa', () => {
+    const startDate = '2026-12-18';
+    const todayYmd = '2026-12-26';
+    const pauses = [{ start: '2026-12-23', end: '2027-01-03' }];
+    const { contacts, events } = buildDayEvents(
+      makeRangeCounts(startDate, [10, 10, 10, 10, 10, 0, 0, 0, 0])
+    );
+
+    const res = computeApproachChallenge(
+      contacts,
+      events,
+      { startDate, pauses },
+      { todayYmd }
+    );
+
+    expect(res.todayPaused).toBe(true);
+    expect(res.activePause).toEqual({ start: '2026-12-23', end: '2027-01-03' });
+    expect(res.resumeDate).toBe('2027-01-04');
+    expect(res.currentStreak).toBe(5);
+    expect(res.bestStreak).toBe(5);
+    expect(res.rounds[0].failedDays).toBe(0);
+    expect(res.rounds[0].metDays).toBe(5);
+    expect(res.currentRound.dayInRound).toBe(5);
+    expect(res.currentRound.dates[res.currentRound.dates.length - 1]).toBe('2027-01-05');
+
+    const pausedDay = res.weeks.flatMap((w) => w.days).find((d) => d.date === '2026-12-23');
+    expect(pausedDay.status).toBe('paused');
+    expect(pausedDay.streakBreak).toBe(false);
+    expect(pausedDay.goal).toBeNull();
+  });
+
+  it('retoma a mesma rodada após a pausa e sobe de meta ao completar 7 dias ativos', () => {
+    const startDate = '2026-12-18';
+    const todayYmd = '2027-01-06';
+    const pauses = [{ start: '2026-12-23', end: '2027-01-03' }];
+    const { contacts, events } = buildDayEvents({
+      '2026-12-18': 10,
+      '2026-12-19': 10,
+      '2026-12-20': 10,
+      '2026-12-21': 10,
+      '2026-12-22': 10,
+      '2027-01-04': 10,
+      '2027-01-05': 10,
+    });
+
+    const res = computeApproachChallenge(
+      contacts,
+      events,
+      { startDate, pauses },
+      { todayYmd }
+    );
+
+    expect(res.todayPaused).toBe(false);
+    expect(res.rounds[0].outcome).toBe('up');
+    expect(res.rounds[0].end).toBe('2027-01-05');
+    expect(res.todayGoal).toBe(15);
+    expect(res.currentRound.index).toBe(2);
+    expect(res.currentRound.dayInRound).toBe(1);
+    expect(res.currentStreak).toBe(7);
   });
 });
