@@ -11,7 +11,12 @@ import {
   Target,
 } from 'lucide-react';
 import { EVENT_LABELS, WALLETS } from '../domain/constants.js';
-import { getTodayQueues } from '../domain/contacts.js';
+import {
+  FOLLOWUP_STRATEGY_OPTIONS,
+  classifyFollowupStrategy,
+  filterTodayQueueByStrategy,
+  getTodayQueues,
+} from '../domain/contacts.js';
 import {
   describeDueDate,
   formatLocalDateLong,
@@ -135,6 +140,8 @@ export function TodayView() {
     finance,
     preferences,
     updatePreferences,
+    filtersByView,
+    updateViewFilter,
     selectedContactId,
     openContact,
     setQuickLeadOpen,
@@ -163,6 +170,45 @@ export function TodayView() {
     () => getTodayQueues(contacts, todayYmd),
     [contacts, todayYmd]
   );
+
+  const activeStrategy = filtersByView?.hoje?.strategy || 'all';
+
+  const strategyCounts = useMemo(() => {
+    const counts = {
+      all: 0,
+      followup_1: 0,
+      followup_2: 0,
+      break_up: 0,
+      other: 0,
+    };
+    for (const contact of [...overdue, ...dueToday]) {
+      counts.all += 1;
+      const key = classifyFollowupStrategy(contact);
+      counts[key] = (counts[key] || 0) + 1;
+    }
+    return counts;
+  }, [overdue, dueToday]);
+
+  const filteredOverdue = useMemo(
+    () => filterTodayQueueByStrategy(overdue, activeStrategy),
+    [overdue, activeStrategy]
+  );
+
+  const filteredDueToday = useMemo(
+    () => filterTodayQueueByStrategy(dueToday, activeStrategy),
+    [dueToday, activeStrategy]
+  );
+
+  const visibleStrategyOptions = useMemo(
+    () =>
+      FOLLOWUP_STRATEGY_OPTIONS.filter(
+        (opt) => opt.id !== 'other' || strategyCounts.other > 0 || activeStrategy === 'other'
+      ),
+    [strategyCounts.other, activeStrategy]
+  );
+
+  const activeStrategyLabel =
+    FOLLOWUP_STRATEGY_OPTIONS.find((opt) => opt.id === activeStrategy)?.label || 'Todos';
 
   const overdueReceivables = useMemo(
     () => getOverdueReceivablesSummary(finance.receivables, finance.sales, todayYmd),
@@ -499,94 +545,170 @@ export function TodayView() {
             </section>
           ) : (
             <div className="space-y-6">
-              {/* Grupo Atrasados */}
-              <section aria-labelledby="heading-overdue">
-                <div className="mb-2.5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <h2
-                      id="heading-overdue"
-                      className="font-heading text-[15px] font-bold text-brand-black"
-                    >
-                      Atrasados
-                    </h2>
-                    <span
-                      className={`tabular-nums rounded-[4px] px-2 py-0.5 text-[12px] font-semibold ${
-                        overdue.length > 0
-                          ? 'bg-[#FCECEB] text-status-error'
-                          : 'bg-surface-subtle text-brand-muted'
-                      }`}
-                    >
-                      {overdue.length}
-                    </span>
-                  </div>
-                  {overdue.length > 0 ? (
-                    <span className="text-[12px] text-brand-muted">Mais antigos primeiro</span>
-                  ) : null}
+              {/* Filtro rápido por estratégia de follow-up */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[12px] font-medium text-brand-muted">Estratégia:</span>
+                <div
+                  role="group"
+                  aria-label="Filtrar fila por estratégia de follow-up"
+                  className="flex flex-wrap items-center gap-1.5"
+                >
+                  {visibleStrategyOptions.map((opt) => {
+                    const isActive = activeStrategy === opt.id;
+                    const count = strategyCounts[opt.id] || 0;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={isActive}
+                        onClick={() => updateViewFilter('hoje', { strategy: opt.id })}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-medium transition-colors cursor-pointer ${
+                          isActive
+                            ? 'border-brand-black bg-brand-black text-brand-ivory'
+                            : 'border-brand-stone bg-brand-white text-brand-graphite hover:bg-brand-ivory hover:text-brand-black'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums ${
+                            isActive
+                              ? 'bg-brand-ivory/20 text-brand-ivory'
+                              : 'bg-surface-subtle text-brand-muted'
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
+              </div>
 
-                {overdue.length === 0 ? (
-                  <div className="rounded-[6px] border border-brand-stone bg-brand-white/70 px-4 py-3 text-[13px] text-brand-muted">
-                    Nenhum retorno atrasado.
+              {activeStrategy !== 'all' &&
+              filteredOverdue.length === 0 &&
+              filteredDueToday.length === 0 ? (
+                <section className="rounded-[8px] border border-brand-stone bg-brand-white px-6 py-7">
+                  <p className="text-[14px] text-brand-graphite text-pretty">
+                    Nenhum retorno pendente em <strong className="text-brand-black">{activeStrategyLabel}</strong>.
+                  </p>
+                  <div className="mt-3">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => updateViewFilter('hoje', { strategy: 'all' })}
+                    >
+                      Mostrar todos ({strategyCounts.all})
+                    </Button>
                   </div>
-                ) : (
-                  <ul
-                    role="list"
-                    className="overflow-hidden rounded-[8px] border border-brand-stone bg-brand-white"
-                  >
-                    {overdue.map((contact) => (
-                      <QueueRow
-                        key={contact.id}
-                        contact={contact}
-                        isSelected={selectedContactId === contact.id}
-                        isDrawerOpen={Boolean(selectedContactId)}
-                        todayYmd={todayYmd}
-                        onOpen={openContact}
-                        onComplete={setCompletingContact}
-                        onReschedule={setReschedulingContact}
-                      />
-                    ))}
-                  </ul>
-                )}
-              </section>
+                </section>
+              ) : (
+                <>
+                  {/* Grupo Atrasados */}
+                  <section aria-labelledby="heading-overdue">
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <h2
+                          id="heading-overdue"
+                          className="font-heading text-[15px] font-bold text-brand-black text-balance"
+                        >
+                          Atrasados
+                        </h2>
+                        <span
+                          className={`tabular-nums rounded-[4px] px-2 py-0.5 text-[12px] font-semibold ${
+                            filteredOverdue.length > 0
+                              ? 'bg-[#FCECEB] text-status-error'
+                              : 'bg-surface-subtle text-brand-muted'
+                          }`}
+                        >
+                          {filteredOverdue.length}
+                        </span>
+                        {activeStrategy !== 'all' && filteredOverdue.length !== overdue.length ? (
+                          <span className="text-[12px] tabular-nums text-brand-muted">
+                            de {overdue.length}
+                          </span>
+                        ) : null}
+                      </div>
+                      {filteredOverdue.length > 0 ? (
+                        <span className="text-[12px] text-brand-muted">Mais antigos primeiro</span>
+                      ) : null}
+                    </div>
 
-              {/* Grupo Para hoje */}
-              <section aria-labelledby="heading-today">
-                <div className="mb-2.5 flex items-center gap-2.5">
-                  <h2
-                    id="heading-today"
-                    className="font-heading text-[15px] font-bold text-brand-black"
-                  >
-                    Para hoje
-                  </h2>
-                  <span className="tabular-nums rounded-[4px] bg-surface-subtle px-2 py-0.5 text-[12px] font-semibold text-brand-graphite">
-                    {dueToday.length}
-                  </span>
-                </div>
+                    {filteredOverdue.length === 0 ? (
+                      <div className="rounded-[6px] border border-brand-stone bg-brand-white/70 px-4 py-3 text-[13px] text-brand-muted text-pretty">
+                        {activeStrategy === 'all'
+                          ? 'Nenhum retorno atrasado.'
+                          : 'Nenhum retorno atrasado neste filtro.'}
+                      </div>
+                    ) : (
+                      <ul
+                        role="list"
+                        className="overflow-hidden rounded-[8px] border border-brand-stone bg-brand-white"
+                      >
+                        {filteredOverdue.map((contact) => (
+                          <QueueRow
+                            key={contact.id}
+                            contact={contact}
+                            isSelected={selectedContactId === contact.id}
+                            isDrawerOpen={Boolean(selectedContactId)}
+                            todayYmd={todayYmd}
+                            onOpen={openContact}
+                            onComplete={setCompletingContact}
+                            onReschedule={setReschedulingContact}
+                          />
+                        ))}
+                      </ul>
+                    )}
+                  </section>
 
-                {dueToday.length === 0 ? (
-                  <div className="rounded-[6px] border border-brand-stone bg-brand-white/70 px-4 py-3 text-[13px] text-brand-muted">
-                    Nenhum retorno agendado para hoje.
-                  </div>
-                ) : (
-                  <ul
-                    role="list"
-                    className="overflow-hidden rounded-[8px] border border-brand-stone bg-brand-white"
-                  >
-                    {dueToday.map((contact) => (
-                      <QueueRow
-                        key={contact.id}
-                        contact={contact}
-                        isSelected={selectedContactId === contact.id}
-                        isDrawerOpen={Boolean(selectedContactId)}
-                        todayYmd={todayYmd}
-                        onOpen={openContact}
-                        onComplete={setCompletingContact}
-                        onReschedule={setReschedulingContact}
-                      />
-                    ))}
-                  </ul>
-                )}
-              </section>
+                  {/* Grupo Para hoje */}
+                  <section aria-labelledby="heading-today">
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <h2
+                          id="heading-today"
+                          className="font-heading text-[15px] font-bold text-brand-black text-balance"
+                        >
+                          Para hoje
+                        </h2>
+                        <span className="tabular-nums rounded-[4px] bg-surface-subtle px-2 py-0.5 text-[12px] font-semibold text-brand-graphite">
+                          {filteredDueToday.length}
+                        </span>
+                        {activeStrategy !== 'all' && filteredDueToday.length !== dueToday.length ? (
+                          <span className="text-[12px] tabular-nums text-brand-muted">
+                            de {dueToday.length}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {filteredDueToday.length === 0 ? (
+                      <div className="rounded-[6px] border border-brand-stone bg-brand-white/70 px-4 py-3 text-[13px] text-brand-muted text-pretty">
+                        {activeStrategy === 'all'
+                          ? 'Nenhum retorno agendado para hoje.'
+                          : 'Nenhum retorno agendado para hoje neste filtro.'}
+                      </div>
+                    ) : (
+                      <ul
+                        role="list"
+                        className="overflow-hidden rounded-[8px] border border-brand-stone bg-brand-white"
+                      >
+                        {filteredDueToday.map((contact) => (
+                          <QueueRow
+                            key={contact.id}
+                            contact={contact}
+                            isSelected={selectedContactId === contact.id}
+                            isDrawerOpen={Boolean(selectedContactId)}
+                            todayYmd={todayYmd}
+                            onOpen={openContact}
+                            onComplete={setCompletingContact}
+                            onReschedule={setReschedulingContact}
+                          />
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                </>
+              )}
             </div>
           )}
 

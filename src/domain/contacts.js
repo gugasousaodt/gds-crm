@@ -635,6 +635,43 @@ export function getTodayQueues(contacts, todayYmd = getLocalDateString()) {
   return { overdue, dueToday, unplanned };
 }
 
+export const FOLLOWUP_STRATEGY_OPTIONS = [
+  { id: 'all', label: 'Todos' },
+  { id: 'followup_1', label: 'Follow-up 1' },
+  { id: 'followup_2', label: 'Follow-up 2' },
+  { id: 'break_up', label: 'Break-up' },
+  { id: 'other', label: 'Outros' },
+];
+
+const FOLLOWUP_1_REGEX = /\b(follow\s*up\s*1|followup\s*1|fu\s*1|fup\s*1|1\s*follow|primeiro\s*follow)\b/;
+const FOLLOWUP_2_REGEX = /\b(follow\s*up\s*2|followup\s*2|fu\s*2|fup\s*2|2\s*follow|segundo\s*follow)\b/;
+const BREAK_UP_REGEX = /\b(break\s*up|breakup|despedida|ultimo\s*contato|ultimo\s*retorno|ultima\s*tentativa)\b/;
+
+/**
+ * Classifica a estratégia de follow-up com base na próxima ação do lead
+ * (não pela etapa, pois quem está em Abordado tem próxima ação Follow Up 1, etc.).
+ */
+export function classifyFollowupStrategy(contact) {
+  const normalized = String(contact?.nextAction || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[-_.,;:!?/()]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+    .trim();
+
+  if (!normalized) return 'other';
+  if (FOLLOWUP_1_REGEX.test(normalized)) return 'followup_1';
+  if (FOLLOWUP_2_REGEX.test(normalized)) return 'followup_2';
+  if (BREAK_UP_REGEX.test(normalized)) return 'break_up';
+  return 'other';
+}
+
+export function filterTodayQueueByStrategy(list = [], strategy = 'all') {
+  if (!strategy || strategy === 'all') return list;
+  return list.filter((contact) => classifyFollowupStrategy(contact) === strategy);
+}
+
 export function getAvailableStagesForGroup(group, customStages = {}, contacts = []) {
   const seen = new Set();
   const ordered = [];

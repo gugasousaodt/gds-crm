@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CLOSURE_TYPES, EVENT_TYPES, WALLETS } from '../domain/constants.js';
 import {
+  classifyFollowupStrategy,
+  filterTodayQueueByStrategy,
   filterWalletContacts,
   getAvailableStagesForGroup,
   getTodayQueues,
@@ -847,5 +849,37 @@ describe('GDS CRM: Domínio, Persistência IndexedDB, Indicadores e Backup', () 
       EVENT_TYPES.RESPONSE,
       EVENT_TYPES.CLOSED_LOST,
     ]);
+  });
+
+  it('Classifica estratégias de follow-up pela próxima ação e preserva ordenação ao filtrar', () => {
+    expect(classifyFollowupStrategy({ stage: 'Abordado', nextAction: 'Follow Up 1' })).toBe('followup_1');
+    expect(classifyFollowupStrategy({ stage: 'Abordado', nextAction: 'Follow-up 1' })).toBe('followup_1');
+    expect(classifyFollowupStrategy({ stage: 'Abordado', nextAction: 'FU1 enviado' })).toBe('followup_1');
+    expect(classifyFollowupStrategy({ stage: 'Abordado', nextAction: 'FUP 1' })).toBe('followup_1');
+
+    expect(classifyFollowupStrategy({ stage: 'Follow Up 1', nextAction: 'Follow Up 2' })).toBe('followup_2');
+    expect(classifyFollowupStrategy({ stage: 'Follow Up 1', nextAction: 'Follow-up 2' })).toBe('followup_2');
+    expect(classifyFollowupStrategy({ stage: 'Follow Up 1', nextAction: 'FU2' })).toBe('followup_2');
+
+    expect(classifyFollowupStrategy({ stage: 'Follow Up 2', nextAction: 'Break Up' })).toBe('break_up');
+    expect(classifyFollowupStrategy({ stage: 'Follow Up 2', nextAction: 'Break-up' })).toBe('break_up');
+    expect(classifyFollowupStrategy({ stage: 'Follow Up 2', nextAction: 'Breakup final' })).toBe('break_up');
+    expect(classifyFollowupStrategy({ stage: 'Follow Up 2', nextAction: 'Última tentativa' })).toBe('break_up');
+
+    expect(classifyFollowupStrategy({ stage: 'Proposta enviada', nextAction: 'Enviar proposta' })).toBe('other');
+    expect(classifyFollowupStrategy({ stage: 'Prévia enviada', nextAction: 'Retomada pós prévia' })).toBe('other');
+    expect(classifyFollowupStrategy({ stage: 'Abordado', nextAction: '' })).toBe('other');
+
+    const queue = [
+      { id: '1', nextAction: 'Follow Up 1', nextActionDue: '2026-12-20' },
+      { id: '2', nextAction: 'Break Up', nextActionDue: '2026-12-21' },
+      { id: '3', nextAction: 'Follow Up 2', nextActionDue: '2026-12-22' },
+      { id: '4', nextAction: 'Follow-up 1', nextActionDue: '2026-12-23' },
+    ];
+
+    expect(filterTodayQueueByStrategy(queue, 'all').map((c) => c.id)).toEqual(['1', '2', '3', '4']);
+    expect(filterTodayQueueByStrategy(queue, 'followup_1').map((c) => c.id)).toEqual(['1', '4']);
+    expect(filterTodayQueueByStrategy(queue, 'followup_2').map((c) => c.id)).toEqual(['3']);
+    expect(filterTodayQueueByStrategy(queue, 'break_up').map((c) => c.id)).toEqual(['2']);
   });
 });
