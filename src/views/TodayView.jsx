@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  MessageSquareText,
   Plus,
   Target,
   X,
@@ -41,6 +42,7 @@ import {
 } from '../components/modals/ActionModals.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { ModalDialog } from '../components/ui/Dialog.jsx';
+import { UseTemplateModal } from '../components/modals/UseTemplateModal.jsx';
 import { TodayGoalVisual } from '../components/indicators/TodayGoalVisual.jsx';
 
 function QueueRow({
@@ -49,6 +51,7 @@ function QueueRow({
   isDrawerOpen,
   todayYmd,
   onOpen,
+  onOpenTemplates,
   onComplete,
   onReschedule,
 }) {
@@ -109,8 +112,19 @@ function QueueRow({
           </span>
         </button>
 
-        {/* Ações diretas: Concluir e Reagendar */}
-        <div className="flex items-center gap-2 shrink-0 pt-0.5 md:pt-0">
+        {/* Ações diretas: Mensagem, Concluir e Reagendar */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0 pt-0.5 md:pt-0">
+          {onOpenTemplates ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => onOpenTemplates(contact)}
+              aria-label={`Abrir template de mensagem para ${displayName}`}
+            >
+              <MessageSquareText className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span>Mensagem</span>
+            </Button>
+          ) : null}
           <Button
             size="sm"
             variant="secondary"
@@ -165,6 +179,7 @@ export function TodayView() {
   const [completingContact, setCompletingContact] = useState(null);
   const [reschedulingContact, setReschedulingContact] = useState(null);
   const [closingContact, setClosingContact] = useState(null);
+  const [templateContact, setTemplateContact] = useState(null);
   const [closingInitialNote, setClosingInitialNote] = useState('');
   const [closingInitialResponded, setClosingInitialResponded] = useState(false);
 
@@ -696,6 +711,7 @@ export function TodayView() {
                             isDrawerOpen={Boolean(selectedContactId)}
                             todayYmd={todayYmd}
                             onOpen={openContact}
+                            onOpenTemplates={setTemplateContact}
                             onComplete={setCompletingContact}
                             onReschedule={setReschedulingContact}
                           />
@@ -744,6 +760,7 @@ export function TodayView() {
                             isDrawerOpen={Boolean(selectedContactId)}
                             todayYmd={todayYmd}
                             onOpen={openContact}
+                            onOpenTemplates={setTemplateContact}
                             onComplete={setCompletingContact}
                             onReschedule={setReschedulingContact}
                           />
@@ -1051,6 +1068,14 @@ export function TodayView() {
           </div>
         </form>
       </ModalDialog>
+
+      <UseTemplateModal
+        open={Boolean(templateContact)}
+        onOpenChange={(open) => {
+          if (!open) setTemplateContact(null);
+        }}
+        contact={templateContact}
+      />
     </div>
   );
 }

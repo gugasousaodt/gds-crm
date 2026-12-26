@@ -1,7 +1,7 @@
 import { DEFAULT_STAGES, WALLETS } from '../domain/constants.js';
 
 export const DB_NAME = 'gds_crm_db';
-export const DB_VERSION = 3;
+export const DB_VERSION = 4;
 const SYNC_CHANNEL_NAME = 'gds_crm_sync';
 export const FINANCE_STORES = [
   'products',
@@ -101,6 +101,9 @@ export function openDatabase(dbName = DB_NAME) {
           db.createObjectStore(storeName, { keyPath: 'id' });
         }
       }
+      if (!db.objectStoreNames.contains('messageTemplates')) {
+        db.createObjectStore('messageTemplates', { keyPath: 'id' });
+      }
     };
 
     request.onsuccess = () => resolve(request.result);
@@ -163,12 +166,13 @@ function maybeAddCustomStage(customStagesObj, group, stage) {
 
 export async function readAllState(dbName = DB_NAME) {
   const db = await openDatabase(dbName);
-  const storeNames = ['contacts', 'events', 'settings', ...FINANCE_STORES];
+  const storeNames = ['contacts', 'events', 'settings', 'messageTemplates', ...FINANCE_STORES];
   const tx = db.transaction(storeNames, 'readonly');
   const [
     contacts,
     events,
     settingsRows,
+    messageTemplates,
     products,
     productPrices,
     monthlyGoals,
@@ -192,6 +196,8 @@ export async function readAllState(dbName = DB_NAME) {
     customStages,
     preferences,
     meta,
+    messageTemplates: messageTemplates || [],
+    templatesSchemaMissing: false,
     finance: {
       products: products || [],
       productPrices: productPrices || [],
@@ -768,14 +774,65 @@ export async function putFinanceRecords(operations = [], dbName = DB_NAME) {
   });
 }
 
+export async function saveMessageTemplateLocal(template, dbName = DB_NAME) {
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['messageTemplates'], 'readwrite');
+    tx.objectStore('messageTemplates').put(template);
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'templates_updated' });
+      resolve({ template });
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao salvar template localmente.'));
+  });
+}
+
+export async function deleteMessageTemplateLocal(templateId, dbName = DB_NAME) {
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['messageTemplates'], 'readwrite');
+    tx.objectStore('messageTemplates').delete(templateId);
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'templates_updated' });
+      resolve({ templateId });
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao excluir template localmente.'));
+  });
+}
+
+export async function importMessageTemplatesLocal(
+  { toCreate = [], toUpdate = [], replaceAll = false } = {},
+  dbName = DB_NAME
+) {
+  const db = await openDatabase(dbName);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['messageTemplates'], 'readwrite');
+    const store = tx.objectStore('messageTemplates');
+    if (replaceAll) {
+      store.clear();
+    }
+    for (const tpl of toCreate) {
+      store.put(tpl);
+    }
+    for (const tpl of toUpdate) {
+      store.put(tpl);
+    }
+    tx.oncomplete = () => {
+      broadcastRemoteChange({ type: 'templates_updated' });
+      resolve({ createdCount: toCreate.length, updatedCount: toUpdate.length, replaceAll });
+    };
+    tx.onerror = () => reject(tx.error || new Error('Erro ao importar templates localmente.'));
+  });
+}
+
 export async function atomicRestoreDatabase(
-  { contacts, events, customStages, preferences, finance },
+  { contacts, events, customStages, preferences, finance, messageTemplates },
   nowIso = new Date().toISOString(),
   dbName = DB_NAME
 ) {
   const db = await openDatabase(dbName);
   return new Promise((resolve, reject) => {
-    const storeNames = ['contacts', 'events', 'settings', ...FINANCE_STORES];
+    const storeNames = ['contacts', 'events', 'settings', 'messageTemplates', ...FINANCE_STORES];
     const tx = db.transaction(storeNames, 'readwrite');
     const contactsStore = tx.objectStore('contacts');
     const eventsStore = tx.objectStore('events');
@@ -791,6 +848,14 @@ export async function atomicRestoreDatabase(
       }
       for (const ev of events) {
         eventsStore.put(ev);
+      }
+
+      if (Array.isArray(messageTemplates)) {
+        const tplStore = tx.objectStore('messageTemplates');
+        tplStore.clear();
+        for (const tpl of messageTemplates) {
+          tplStore.put(tpl);
+        }
       }
 
       if (finance && typeof finance === 'object') {

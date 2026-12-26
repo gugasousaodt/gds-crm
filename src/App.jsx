@@ -12,6 +12,7 @@ import { TriageView } from './views/TriageView.jsx';
 import { PipelineView } from './views/PipelineView.jsx';
 import { IndicatorsView } from './views/IndicatorsView.jsx';
 import { FinanceView } from './views/FinanceView.jsx';
+import { MessagesView } from './views/MessagesView.jsx';
 import { BackupView } from './views/BackupView.jsx';
 
 function CrmContent() {
@@ -54,6 +55,8 @@ function CrmContent() {
       return <IndicatorsView />;
     case 'financeiro':
       return <FinanceView />;
+    case 'mensagens':
+      return <MessagesView />;
     case 'backup':
       return <BackupView />;
     case 'hoje':

@@ -54,21 +54,29 @@ export function getContactSecondaryName(contact) {
 
 /**
  * Retorna URL válida do WhatsApp apenas quando houver número utilizável (>= 10 dígitos).
+ * Quando "text" é informado, anexa a mensagem preenchida na URL.
  */
-export function getWhatsAppUrl(raw) {
+export function getWhatsAppUrl(raw, text = '') {
   if (!raw || typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
+  let baseUrl = null;
   if (/^https?:\/\/(wa\.me|api\.whatsapp\.com)\//i.test(trimmed)) {
-    return trimmed;
+    baseUrl = trimmed;
+  } else {
+    const digits = trimmed.replace(/\D/g, '');
+    if (digits.length < 10 || digits.length > 15) return null;
+
+    const fullDigits = digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
+    baseUrl = `https://wa.me/${fullDigits}`;
   }
 
-  const digits = trimmed.replace(/\D/g, '');
-  if (digits.length < 10 || digits.length > 15) return null;
+  const cleanText = typeof text === 'string' ? text.trim() : '';
+  if (!cleanText) return baseUrl;
 
-  const fullDigits = digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
-  return `https://wa.me/${fullDigits}`;
+  const separator = baseUrl.includes('?') ? '&' : '?';
+  return `${baseUrl}${separator}text=${encodeURIComponent(cleanText)}`;
 }
 
 /**

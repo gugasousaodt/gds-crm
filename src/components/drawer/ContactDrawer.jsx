@@ -15,6 +15,7 @@ import {
   Instagram,
   Mail,
   MessageCircle,
+  MessageSquareText,
   Pencil,
   Plus,
   RotateCcw,
@@ -54,6 +55,7 @@ import {
   RescheduleModal,
 } from '../modals/ActionModals.jsx';
 import { SaleModal } from '../modals/FinanceModals.jsx';
+import { UseTemplateModal } from '../modals/UseTemplateModal.jsx';
 import { Button } from '../ui/Button.jsx';
 import { ComboInput } from '../ui/ComboInput.jsx';
 
@@ -210,6 +212,7 @@ export function ContactDrawer() {
   const [completeModalOpen, setCompleteModalOpen] = useState(false);
   const [rescheduleModalOpen, setRescheduleModalOpen] = useState(false);
   const [saleModalOpen, setSaleModalOpen] = useState(false);
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [upsellModalOpen, setUpsellModalOpen] = useState(false);
   const [closeModalOpen, setCloseModalOpen] = useState(false);
   const [closeInitialNote, setCloseInitialNote] = useState('');
@@ -282,7 +285,8 @@ export function ContactDrawer() {
         rescheduleModalOpen ||
         saleModalOpen ||
         closeModalOpen ||
-        deleteModalOpen
+        deleteModalOpen ||
+        templateModalOpen
       ) {
         return;
       }
@@ -299,6 +303,7 @@ export function ContactDrawer() {
     saleModalOpen,
     closeModalOpen,
     deleteModalOpen,
+    templateModalOpen,
     closeContact,
   ]);
 
@@ -764,58 +769,64 @@ export function ContactDrawer() {
             )}
           </div>
 
-          {/* Atalhos externos válidos (nunca registram abordagem automaticamente) */}
-          {whatsappUrl || instagramUrl || websiteUrl || mailtoUrl ? (
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              {whatsappUrl ? (
-                <a
-                  href={whatsappUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Abrir WhatsApp em nova aba (não registra abordagem automaticamente)"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[5px] border border-brand-stone bg-brand-white px-2.5 text-[12px] font-medium text-brand-graphite hover:border-brand-black hover:text-brand-black"
-                >
-                  <MessageCircle className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span>WhatsApp</span>
-                  <ArrowUpRight className="h-3 w-3 text-brand-muted" />
-                </a>
-              ) : null}
-              {instagramUrl ? (
-                <a
-                  href={instagramUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Abrir Instagram em nova aba (não registra abordagem automaticamente)"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[5px] border border-brand-stone bg-brand-white px-2.5 text-[12px] font-medium text-brand-graphite hover:border-brand-black hover:text-brand-black"
-                >
-                  <Instagram className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span>{formatInstagramDisplay(selectedContact.instagram) || 'Instagram'}</span>
-                  <ArrowUpRight className="h-3 w-3 text-brand-muted" />
-                </a>
-              ) : null}
-              {websiteUrl ? (
-                <a
-                  href={websiteUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[5px] border border-brand-stone bg-brand-white px-2.5 text-[12px] font-medium text-brand-graphite hover:border-brand-black hover:text-brand-black"
-                >
-                  <Globe className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span>Site</span>
-                  <ArrowUpRight className="h-3 w-3 text-brand-muted" />
-                </a>
-              ) : null}
-              {mailtoUrl ? (
-                <a
-                  href={mailtoUrl}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[5px] border border-brand-stone bg-brand-white px-2.5 text-[12px] font-medium text-brand-graphite hover:border-brand-black hover:text-brand-black"
-                >
-                  <Mail className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span>E-mail</span>
-                </a>
-              ) : null}
-            </div>
-          ) : null}
+          {/* Atalhos externos válidos (nunca registram abordagem automaticamente) e templates */}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTemplateModalOpen(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-[5px] border border-brand-accent/60 bg-brand-ivory px-2.5 text-[12px] font-medium text-brand-black hover:border-brand-accent hover:bg-brand-stone/30 cursor-pointer"
+            >
+              <MessageSquareText className="h-3.5 w-3.5 text-brand-accent" strokeWidth={1.75} />
+              <span>Mensagens</span>
+            </button>
+            {whatsappUrl ? (
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Abrir WhatsApp em nova aba (não registra abordagem automaticamente)"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[5px] border border-brand-stone bg-brand-white px-2.5 text-[12px] font-medium text-brand-graphite hover:border-brand-black hover:text-brand-black"
+              >
+                <MessageCircle className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>WhatsApp</span>
+                <ArrowUpRight className="h-3 w-3 text-brand-muted" />
+              </a>
+            ) : null}
+            {instagramUrl ? (
+              <a
+                href={instagramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Abrir Instagram em nova aba (não registra abordagem automaticamente)"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[5px] border border-brand-stone bg-brand-white px-2.5 text-[12px] font-medium text-brand-graphite hover:border-brand-black hover:text-brand-black"
+              >
+                <Instagram className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>{formatInstagramDisplay(selectedContact.instagram) || 'Instagram'}</span>
+                <ArrowUpRight className="h-3 w-3 text-brand-muted" />
+              </a>
+            ) : null}
+            {websiteUrl ? (
+              <a
+                href={websiteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[5px] border border-brand-stone bg-brand-white px-2.5 text-[12px] font-medium text-brand-graphite hover:border-brand-black hover:text-brand-black"
+              >
+                <Globe className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>Site</span>
+                <ArrowUpRight className="h-3 w-3 text-brand-muted" />
+              </a>
+            ) : null}
+            {mailtoUrl ? (
+              <a
+                href={mailtoUrl}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[5px] border border-brand-stone bg-brand-white px-2.5 text-[12px] font-medium text-brand-graphite hover:border-brand-black hover:text-brand-black"
+              >
+                <Mail className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>E-mail</span>
+              </a>
+            ) : null}
+          </div>
         </header>
 
         {/* Corpo rolável */}
@@ -1931,6 +1942,11 @@ export function ContactDrawer() {
         existingSales={finance.sales}
         onSaveSaleWithReceivables={saveSaleWithReceivables}
         onSaveSale={saveSale}
+      />
+      <UseTemplateModal
+        open={templateModalOpen}
+        onOpenChange={setTemplateModalOpen}
+        contact={selectedContact}
       />
     </>
   );

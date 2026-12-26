@@ -12,6 +12,7 @@ import {
   Inbox,
   LogOut,
   Menu,
+  MessageSquareText,
   Plus,
   Wallet,
   X,
@@ -30,6 +31,7 @@ const ICONS = {
   encerrados: Archive,
   indicadores: BarChart3,
   financeiro: Wallet,
+  mensagens: MessageSquareText,
   backup: DatabaseBackup,
 };
 
@@ -41,6 +43,7 @@ const VIEW_BREADCRUMBS = {
   encerrados: { group: 'Operação', label: 'Encerrados' },
   indicadores: { group: 'Gestão', label: 'Indicadores' },
   financeiro: { group: 'Gestão', label: 'Financeiro' },
+  mensagens: { group: 'Gestão', label: 'Mensagens' },
   backup: { group: 'Gestão', label: 'Backup' },
 };
 
@@ -236,7 +239,9 @@ export function AppShell({ children }) {
         4: 'clientes',
         5: 'encerrados',
         6: 'indicadores',
-        7: 'backup',
+        7: 'financeiro',
+        8: 'mensagens',
+        9: 'backup',
       };
       if (navMap[event.key]) {
         event.preventDefault();

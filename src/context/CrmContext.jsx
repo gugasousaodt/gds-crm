@@ -2,6 +2,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { WALLETS } from '../domain/constants.js';
 import { getLocalDateString } from '../domain/dates.js';
 import { formatMonthLabel, getMonthKey } from '../domain/finance.js';
+import {
+  buildStarterTemplatesRecords,
+  createTemplateRecord,
+  prepareTemplateImportPreview,
+} from '../domain/templates.js';
 import { ConflictError, subscribeRemoteChanges } from '../persistence/db.js';
 import { crmRepository } from '../persistence/repository.js';
 import { supabaseRepository } from '../persistence/supabaseRepository.js';
@@ -50,6 +55,8 @@ export function CrmProvider({
   });
   const [preferences, setPreferences] = useState({});
   const [meta, setMeta] = useState({ lastBackupAt: null });
+  const [messageTemplates, setMessageTemplates] = useState([]);
+  const [templatesSchemaMissing, setTemplatesSchemaMissing] = useState(false);
   const [finance, setFinance] = useState({
     products: [],
     productPrices: [],
@@ -98,6 +105,8 @@ export function CrmProvider({
       setCustomStages(state.customStages);
       setPreferences(state.preferences);
       setMeta(state.meta || { lastBackupAt: null });
+      setMessageTemplates(state.messageTemplates || []);
+      setTemplatesSchemaMissing(Boolean(state.templatesSchemaMissing));
       if (state.finance) {
         setFinance(state.finance);
       }
@@ -762,6 +771,113 @@ export function CrmProvider({
     [repo, showToast]
   );
 
+  const saveMessageTemplate = useCallback(
+    async (input) => {
+      const nowIso = new Date().toISOString();
+      const isEdit = Boolean(input?.id && messageTemplates.some((t) => t.id === input.id));
+      const existing = isEdit ? messageTemplates.find((t) => t.id === input.id) : null;
+      const record = createTemplateRecord(
+        {
+          ...(existing || {}),
+          ...input,
+          createdAt: existing?.createdAt || nowIso,
+          updatedAt: nowIso,
+        },
+        nowIso
+      );
+      const res = await repo.saveMessageTemplate(record);
+      setMessageTemplates((prev) =>
+        prev.some((t) => t.id === res.template.id)
+          ? prev.map((t) => (t.id === res.template.id ? res.template : t))
+          : [res.template, ...prev]
+      );
+      showToast(isEdit ? 'Template atualizado.' : 'Template criado.', 'success');
+      return res.template;
+    },
+    [messageTemplates, repo, showToast]
+  );
+
+  const deleteMessageTemplate = useCallback(
+    async (templateId) => {
+      await repo.deleteMessageTemplate(templateId);
+      setMessageTemplates((prev) => prev.filter((t) => t.id !== templateId));
+      showToast('Template excluído.', 'success');
+      return templateId;
+    },
+    [repo, showToast]
+  );
+
+  const toggleTemplateFavorite = useCallback(
+    async (template) => {
+      if (!template?.id) return null;
+      const nowIso = new Date().toISOString();
+      const updated = createTemplateRecord(
+        { ...template, isFavorite: !template.isFavorite, updatedAt: nowIso },
+        nowIso
+      );
+      const res = await repo.saveMessageTemplate(updated);
+      setMessageTemplates((prev) =>
+        prev.map((t) => (t.id === res.template.id ? res.template : t))
+      );
+      return res.template;
+    },
+    [repo]
+  );
+
+  const importMessageTemplates = useCallback(
+    async (previewPayload) => {
+      const res = await repo.importMessageTemplatesBatch(previewPayload);
+      await refreshAll({ silent: true });
+      const created = res?.createdCount || 0;
+      const updated = res?.updatedCount || 0;
+      const parts = [];
+      if (created > 0) parts.push(`${created} ${created === 1 ? 'adicionado' : 'adicionados'}`);
+      if (updated > 0) parts.push(`${updated} ${updated === 1 ? 'atualizado' : 'atualizados'}`);
+      showToast(
+        parts.length > 0 ? `Templates importados: ${parts.join(', ')}.` : 'Nenhuma alteração aplicada.',
+        'success'
+      );
+      return res;
+    },
+    [refreshAll, repo, showToast]
+  );
+
+  const loadStarterTemplates = useCallback(async () => {
+    const starter = buildStarterTemplatesRecords();
+    const mapping = {
+      category: 0,
+      title: 1,
+      channel: 2,
+      niche: 3,
+      body: 4,
+      notes: 5,
+      isFavorite: 6,
+    };
+    const rows = starter.map((t) => [
+      t.category,
+      t.title,
+      t.channel,
+      t.niche,
+      t.body,
+      t.notes,
+      t.isFavorite ? 'Sim' : 'Não',
+    ]);
+    const preview = prepareTemplateImportPreview({
+      rows,
+      mapping,
+      existingTemplates: messageTemplates,
+      conflictMode: 'skip',
+    });
+    if (preview.toCreate.length === 0) {
+      showToast('Os modelos prontos já estão na sua biblioteca.', 'default');
+      return { createdCount: 0, updatedCount: 0 };
+    }
+    const res = await repo.importMessageTemplatesBatch(preview);
+    await refreshAll({ silent: true });
+    showToast(`${preview.toCreate.length} modelos prontos carregados.`, 'success');
+    return res;
+  }, [messageTemplates, refreshAll, repo, showToast]);
+
   const value = useMemo(
     () => ({
       storageMode,
@@ -773,6 +889,8 @@ export function CrmProvider({
       customStages,
       preferences,
       meta,
+      messageTemplates,
+      templatesSchemaMissing,
       finance,
       financeSubTab,
       setFinanceSubTab,
@@ -837,6 +955,11 @@ export function CrmProvider({
       saveRecurrence,
       deleteRecurrence,
       saveReceivablesBatch,
+      saveMessageTemplate,
+      deleteMessageTemplate,
+      toggleTemplateFavorite,
+      importMessageTemplates,
+      loadStarterTemplates,
       isConflictError: (err) => err instanceof ConflictError || err?.code === 'CONFLICT',
     }),
     [
@@ -849,6 +972,8 @@ export function CrmProvider({
       customStages,
       preferences,
       meta,
+      messageTemplates,
+      templatesSchemaMissing,
       finance,
       financeSubTab,
       openFinanceTab,
@@ -909,6 +1034,11 @@ export function CrmProvider({
       saveRecurrence,
       deleteRecurrence,
       saveReceivablesBatch,
+      saveMessageTemplate,
+      deleteMessageTemplate,
+      toggleTemplateFavorite,
+      importMessageTemplates,
+      loadStarterTemplates,
     ]
   );
 

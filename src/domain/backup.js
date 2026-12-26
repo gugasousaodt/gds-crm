@@ -8,9 +8,10 @@ import {
 import { createContactRecord, createEventRecord } from './contacts.js';
 import { isValidLocalDate } from './dates.js';
 import { extractLegacyContactFields } from './formatters.js';
+import { createTemplateRecord, validateTemplateInput } from './templates.js';
 
 export function createBackupPayload(
-  { contacts, events, customStages, preferences, finance },
+  { contacts, events, customStages, preferences, finance, messageTemplates },
   nowIso = new Date().toISOString()
 ) {
   return {
@@ -34,6 +35,7 @@ export function createBackupPayload(
         : [],
     },
     preferences: preferences && typeof preferences === 'object' ? preferences : {},
+    messageTemplates: Array.isArray(messageTemplates) ? messageTemplates : [],
     ...(finance && typeof finance === 'object'
       ? {
           finance: {
@@ -349,6 +351,12 @@ function parseCurrentV2(parsed, nowIso) {
         }
       : undefined;
 
+  const messageTemplates = Array.isArray(parsed.messageTemplates)
+    ? parsed.messageTemplates
+        .filter((item) => item && typeof item === 'object' && validateTemplateInput(item).valid)
+        .map((item) => createTemplateRecord(item, nowIso))
+    : undefined;
+
   return {
     ok: true,
     formatVersion: 2,
@@ -358,6 +366,7 @@ function parseCurrentV2(parsed, nowIso) {
       customStagesCount,
       legacyHistoryLinesCount,
       salesCount: financeData?.sales?.length || 0,
+      templatesCount: messageTemplates ? messageTemplates.length : 0,
     },
     data: {
       contacts,
@@ -365,6 +374,7 @@ function parseCurrentV2(parsed, nowIso) {
       customStages,
       preferences:
         parsed.preferences && typeof parsed.preferences === 'object' ? parsed.preferences : {},
+      ...(messageTemplates !== undefined ? { messageTemplates } : {}),
       ...(financeData ? { finance: financeData } : {}),
     },
   };

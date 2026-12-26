@@ -25,8 +25,11 @@ import {
   atomicRestoreDatabase,
   atomicUpdateEvent,
   DB_NAME,
+  deleteMessageTemplateLocal,
+  importMessageTemplatesLocal,
   putFinanceRecords,
   readAllState,
+  saveMessageTemplateLocal,
   saveSetting,
 } from './db.js';
 
@@ -401,5 +404,19 @@ export const crmRepository = {
     const ops = receivables.map((r) => ({ store: 'receivables', type: 'put', record: r }));
     await putFinanceRecords(ops, dbName);
     return { receivables };
+  },
+
+  // --- Templates de Mensagens ---
+
+  async saveMessageTemplate(template, dbName = DB_NAME) {
+    return saveMessageTemplateLocal(template, dbName);
+  },
+
+  async deleteMessageTemplate(templateId, dbName = DB_NAME) {
+    return deleteMessageTemplateLocal(templateId, dbName);
+  },
+
+  async importMessageTemplatesBatch(payload = {}, dbName = DB_NAME) {
+    return importMessageTemplatesLocal(payload, dbName);
   },
 };

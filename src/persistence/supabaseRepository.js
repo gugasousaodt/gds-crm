@@ -319,6 +319,38 @@ function expenseToRow(e) {
   };
 }
 
+function rowToMessageTemplate(row) {
+  return {
+    id: row.id,
+    title: row.title || '',
+    category: row.category || 'Geral',
+    channel: row.channel || '',
+    niche: row.niche || '',
+    body: row.body || '',
+    notes: row.notes || '',
+    isFavorite: Boolean(row.is_favorite),
+    sortOrder: Number(row.sort_order) || 0,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function messageTemplateToRow(t) {
+  return {
+    id: t.id,
+    title: t.title || '',
+    category: t.category || 'Geral',
+    channel: t.channel || '',
+    niche: t.niche || '',
+    body: t.body || '',
+    notes: t.notes || '',
+    is_favorite: Boolean(t.isFavorite),
+    sort_order: Number(t.sortOrder) || 0,
+    created_at: t.createdAt,
+    updated_at: t.updatedAt,
+  };
+}
+
 function isMissingTableError(error) {
   if (!error) return false;
   const code = String(error.code || '');
@@ -465,6 +497,7 @@ export const supabaseRepository = {
       receivablesRes,
       expensesRes,
       recurrencesRes,
+      templatesRes,
     ] = await Promise.all([
       client.from('crm_contacts').select('*').order('updated_at', { ascending: false }),
       client.from('crm_events').select('*').order('created_at', { ascending: false }),
@@ -476,6 +509,12 @@ export const supabaseRepository = {
       client.from('crm_receivables').select('*').order('due_date', { ascending: true }),
       client.from('crm_expenses').select('*').order('expense_date', { ascending: false }),
       client.from('crm_recurrences').select('*').order('created_at', { ascending: false }),
+      client
+        .from('crm_message_templates')
+        .select('*')
+        .order('is_favorite', { ascending: false })
+        .order('sort_order', { ascending: true })
+        .order('title', { ascending: true }),
     ]);
 
     if (contactsRes.error) throw new Error(contactsRes.error.message);
@@ -501,6 +540,11 @@ export const supabaseRepository = {
       throw new Error(recurrencesRes.error.message);
     }
 
+    const templatesSchemaMissing = isMissingTableError(templatesRes.error);
+    if (templatesRes.error && !templatesSchemaMissing) {
+      throw new Error(templatesRes.error.message);
+    }
+
     return {
       contacts: (contactsRes.data || []).map(rowToContact),
       events: (eventsRes.data || []).map(rowToEvent),
@@ -510,6 +554,10 @@ export const supabaseRepository = {
       },
       preferences: settingsRes.data?.preferences || {},
       meta: settingsRes.data?.meta || { lastBackupAt: null },
+      messageTemplates: templatesSchemaMissing
+        ? []
+        : (templatesRes.data || []).map(rowToMessageTemplate),
+      templatesSchemaMissing,
       finance: financeSchemaMissing
         ? {
             products: [],
@@ -1020,6 +1068,15 @@ export const supabaseRepository = {
       }
     }
 
+    if (Array.isArray(validatedData.messageTemplates) && validatedData.messageTemplates.length > 0) {
+      const { error: tplErr } = await client
+        .from('crm_message_templates')
+        .upsert(validatedData.messageTemplates.map(messageTemplateToRow));
+      if (tplErr && !isMissingTableError(tplErr)) {
+        throw new Error(tplErr.message);
+      }
+    }
+
     broadcastRemoteChange({ type: 'database_restored' });
     return this.loadAll();
   },
@@ -1186,5 +1243,48 @@ export const supabaseRepository = {
     if (error) throw new Error(error.message);
     broadcastRemoteChange({ type: 'finance_updated' });
     return { receivables };
+  },
+
+  // --- Templates de Mensagens ---
+
+  async saveMessageTemplate(template) {
+    const client = requireClient();
+    const { error } = await client
+      .from('crm_message_templates')
+      .upsert(messageTemplateToRow(template));
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'templates_updated' });
+    return { template };
+  },
+
+  async deleteMessageTemplate(templateId) {
+    const client = requireClient();
+    const { error } = await client
+      .from('crm_message_templates')
+      .delete()
+      .eq('id', templateId);
+    if (error) throw new Error(error.message);
+    broadcastRemoteChange({ type: 'templates_updated' });
+    return { templateId };
+  },
+
+  async importMessageTemplatesBatch({ toCreate = [], toUpdate = [], replaceAll = false } = {}) {
+    const client = requireClient();
+    if (replaceAll) {
+      const { error: delErr } = await client
+        .from('crm_message_templates')
+        .delete()
+        .neq('id', '');
+      if (delErr) throw new Error(delErr.message);
+    }
+
+    const rows = [...toCreate, ...toUpdate].map(messageTemplateToRow);
+    if (rows.length > 0) {
+      const { error } = await client.from('crm_message_templates').upsert(rows);
+      if (error) throw new Error(error.message);
+    }
+
+    broadcastRemoteChange({ type: 'templates_updated' });
+    return { createdCount: toCreate.length, updatedCount: toUpdate.length, replaceAll };
   },
 };
